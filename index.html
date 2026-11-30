@@ -312,6 +312,16 @@ input[type=text]::placeholder{color:var(--text3)}
 .grid-col-heads span.dayhead.dayoff{background:var(--unavail-bg);color:var(--unavail-text)}
 .grid-col-heads span.dayhead.dayoff:hover{background:#FECACA}
 .slot-row{display:grid;grid-template-columns:46px repeat(7,1fr);gap:3px;margin-bottom:3px}
+.day-notes{margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:grid;gap:8px}
+.day-notes .field-lbl{margin-bottom:0}
+.dn-opt{font-weight:400;font-size:12px;color:var(--text3)}
+.dn-row{display:flex;align-items:center;gap:10px}
+.dn-row[hidden],.dn-empty[hidden]{display:none}
+.dn-day{flex:0 0 64px;font-size:13px;font-weight:500;color:var(--text2)}
+.day-notes input[type=text].dn-in{flex:1;min-width:0;width:auto;padding:8px 10px;border-radius:8px;font-size:16px}
+.dn-empty{font-size:12px;color:var(--text3)}
+.tech-notes{margin-top:10px;padding-top:8px;border-top:1px dashed var(--border2);font-size:12.5px;color:var(--text2);display:grid;gap:3px}
+.tech-notes b{color:var(--text);font-weight:600;margin-right:4px}
 .time-lbl{font-size:11px;color:var(--text3);display:flex;align-items:center;padding-right:6px;user-select:none;font-variant-numeric:tabular-nums}
 .slot{height:26px;border-radius:4px;cursor:pointer;background:var(--green);border:1.5px solid var(--green-dark);transition:background .08s,border-color .08s,transform .06s;user-select:none;-webkit-user-select:none}
 .slot:hover{background:#D9F5ED;border-color:var(--green-mid);transform:scaleY(1.06)}
@@ -1235,6 +1245,7 @@ if('serviceWorker' in navigator){
           </div>
           <div class="msg" id="save-msg"></div>
         </div>
+        <div class="day-notes" id="day-notes"></div>
       </div>
     </div>
   </div>
@@ -1617,6 +1628,7 @@ async function onWeekChanged(){
   if(currentTech&&document.getElementById('slot-card').style.display!=='none'){
     const saved=getSlots(currentTech);
     techSlots=normalizeSlots(saved);
+    techNotes=getNotes(currentTech);
     renderGrid();
     showMsg('save-msg','Switched to week of '+week.label,'ok');
   }
@@ -1634,7 +1646,7 @@ async function onWeekChanged(){
 // In-memory cache for the currently-selected week, populated by
 // ensureAvailabilityLoaded() and read synchronously by getNames()/getSlots()
 // so existing render code doesn't need to become async-aware of every read.
-let availCache={weekKey:null,names:[],slotsByName:{}};
+let availCache={weekKey:null,names:[],slotsByName:{},notesByName:{}};
 let availLoading=null; // {weekKey, promise} — in-flight load, if any
 
 function availSlugKey(n){return n.trim().toLowerCase()}
@@ -1651,8 +1663,9 @@ function ensureAvailabilityLoaded(weekKey){
       const res=await fetch('/api/availability/'+encodeURIComponent(weekKey),{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
       if(res.ok){
         const data=await res.json();
-        const next={weekKey,names:data.names||[],slotsByName:{}};
-        (data.entries||[]).forEach(e=>{next.slotsByName[availSlugKey(e.name)]=e.slots});
+        const next={weekKey,names:data.names||[],slotsByName:{},notesByName:{}};
+        // notes only arrive for the signed-in person and for editors (the server strips everyone else's)
+        (data.entries||[]).forEach(e=>{next.slotsByName[availSlugKey(e.name)]=e.slots; if(e.notes) next.notesByName[availSlugKey(e.name)]=e.notes});
         availCache=next;
       }
     }catch(e){console.error('Failed to load availability:',e)}
@@ -1668,19 +1681,28 @@ function getSlots(n){
   const raw=availCache.slotsByName[availSlugKey(n)];
   return raw?raw.map(a=>new Set(a)):null;
 }
-async function setSlots(n,ss){
-  const weekKey=selectedWeekKey;
+// Optional per-day reasons ("dentist at 2") as seven strings, Mon..Sun; '' = no note. Only the person
+// themselves and editors ever receive them, so for anyone else this is all blanks.
+function getNotes(n){
+  const o=(availCache.weekKey===selectedWeekKey&&availCache.notesByName[availSlugKey(n)])||{};
+  return DAYS.map((_,i)=>String(o[i]||''));
+}
+async function setSlots(n,ss,notes,weekKeyArg){
+  const weekKey=weekKeyArg||selectedWeekKey;
   const raw=ss.map(s=>[...s]);
+  const noteList=DAYS.map((_,i)=>String((notes&&notes[i])||''));
   if(availCache.weekKey===weekKey){
     const k=availSlugKey(n);
     if(!(k in availCache.slotsByName)) availCache.names.push(n.trim());
     availCache.slotsByName[k]=raw;
+    const o={}; noteList.forEach((t,i)=>{ if(t.trim()) o[i]=t.trim(); });
+    if(Object.keys(o).length) availCache.notesByName[k]=o; else delete availCache.notesByName[k];
   }
   const token=await getApiToken();
   const res=await fetch('/api/availability/'+encodeURIComponent(weekKey)+'/'+encodeURIComponent(n.trim()),{
     method:'PUT',
     headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},
-    body:JSON.stringify({slots:raw})
+    body:JSON.stringify({slots:raw,notes:noteList})
   });
   if(!res.ok){
     let msg='Failed to save availability';
@@ -1698,7 +1720,7 @@ function normalizeSlots(saved){
 }
 async function deleteAll(){
   const weekKey=selectedWeekKey;
-  availCache={weekKey,names:[],slotsByName:{}};
+  availCache={weekKey,names:[],slotsByName:{},notesByName:{}};
   const token=await getApiToken();
   await fetch('/api/availability/'+encodeURIComponent(weekKey),{method:'DELETE',headers:{'X-Jetcity-Authorization':'Bearer '+token}});
 }
@@ -5548,17 +5570,28 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'){const b=document.g
 
 // ── Tech view ─────────────────────────────────────────────────────────────────
 let techSlots=DAYS.map(()=>new Set());
+let techNotes=DAYS.map(()=>''); // optional per-day reasons, Mon..Sun
 let currentTech='';
 let autoSaveTimer=null;
 let saveInFlight=false;
-let saveQueued=false;
+let saveQueue=[];      // snapshots waiting for the save in flight to finish (one per week+person, newest wins)
+let pendingSave=null;  // snapshot of the edit waiting out the auto-save debounce
 
 // Debounces auto-save so a rapid run of clicks/drags collapses into one save
 // ~1.2s after the user pauses, instead of hitting the API on every toggle.
+// A save carries its own week, person, slots and notes, taken when the edit was made, so changing week
+// (or person) before it runs can never send it to the wrong week or drop it.
+function takeSnap(){
+  return {weekKey:selectedWeekKey,name:currentTech,slots:techSlots.map(s=>new Set(s)),notes:techNotes.slice()};
+}
 function scheduleAutoSave(){
   if(!currentTech)return;
+  if(pendingSave&&(pendingSave.weekKey!==selectedWeekKey||pendingSave.name!==currentTech)){
+    const old=pendingSave; pendingSave=null; runSave(true,old); // the week/person changed under an unsaved edit: save it now
+  }
+  pendingSave=takeSnap();
   clearTimeout(autoSaveTimer);
-  autoSaveTimer=setTimeout(()=>runSave(true),1200);
+  autoSaveTimer=setTimeout(()=>{ autoSaveTimer=null; const s=pendingSave; pendingSave=null; if(s) runSave(true,s); },1200);
 }
 
 // Called before switching week/tab so a pending auto-save isn't silently
@@ -5567,7 +5600,8 @@ function flushPendingSave(){
   if(autoSaveTimer){
     clearTimeout(autoSaveTimer);
     autoSaveTimer=null;
-    runSave(true);
+    const s=pendingSave; pendingSave=null;
+    if(s) runSave(true,s);
   }
 }
 
@@ -5582,6 +5616,7 @@ async function loadSlots(){
   await ensureAvailabilityLoaded(selectedWeekKey);
   const saved=getSlots(name);
   techSlots=normalizeSlots(saved);
+  techNotes=getNotes(name);
   document.getElementById('grid-title').textContent='Hi '+name.split(' ')[0]+'! Tap any slots you\'re unavailable';
   document.getElementById('slot-card').style.display='block';
   document.getElementById('slot-card').scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -5625,9 +5660,36 @@ function renderGrid(){
     html+='</div>';
   }
   document.getElementById('slot-grid').innerHTML=html;
+  renderDayNotes();
   updateBadge();
   attachDragListeners();
 }
+
+// "Why you can't work": one optional text box per day, shown for days with unavailable time (or an existing
+// note). The boxes persist while slots are painted (only their visibility follows the slots), so typing
+// is never interrupted; the server only shows these to managers and to you.
+function renderDayNotes(){
+  const box=document.getElementById('day-notes'); if(!box) return;
+  const week=getSelectedWeek();
+  let h='<div class="field-lbl">Reason you can\'t work <span class="dn-opt">(optional · only you and your managers see this)</span></div>';
+  DAYS.forEach((d,i)=>{
+    const date=new Date(week.monDate); date.setDate(week.monDate.getDate()+i);
+    h+=`<label class="dn-row" data-dn="${i}"><span class="dn-day">${d} ${date.getMonth()+1}/${date.getDate()}</span><input type="text" class="dn-in" id="dn-${i}" maxlength="200" placeholder="e.g. dentist at 2" value="${esc(techNotes[i]||'')}" oninput="setDayNote(${i},this.value)" autocomplete="off"/></label>`;
+  });
+  h+='<div class="dn-empty" id="dn-empty">Mark time as unavailable above and a box for the reason appears for that day.</div>';
+  box.innerHTML=h;
+  syncNoteRows();
+}
+function syncNoteRows(){
+  let any=false;
+  DAYS.forEach((_,i)=>{
+    const row=document.querySelector('#day-notes [data-dn="'+i+'"]'); if(!row) return;
+    const show=techSlots[i].size>0||!!(techNotes[i]||'').trim();
+    row.hidden=!show; if(show) any=true;
+  });
+  const e=document.getElementById('dn-empty'); if(e) e.hidden=any;
+}
+function setDayNote(i,v){ techNotes[i]=String(v||'').slice(0,200); scheduleAutoSave(); }
 
 // ── Drag-to-paint ─────────────────────────────────────────────────────────────
 let dragActive=false;
@@ -5745,14 +5807,16 @@ function updateBadge(){
   const el=document.getElementById('hrs-badge');
   if(total>0){el.textContent=(total*.5).toFixed(1)+' hrs unavailable';el.style.display='';}
   else el.style.display='none';
+  syncNoteRows();
 }
 
-function clearAllSlots(){techSlots=DAYS.map(()=>new Set());renderGrid();scheduleAutoSave();}
+function clearAllSlots(){techSlots=DAYS.map(()=>new Set());techNotes=DAYS.map(()=>'');renderGrid();scheduleAutoSave();}
 
 // Manual "Save" button — the backup path. Bypasses the debounce and saves right away.
 async function saveSlots(){
   clearTimeout(autoSaveTimer);
   autoSaveTimer=null;
+  pendingSave=null;
   await runSave(false);
 }
 
@@ -5760,9 +5824,14 @@ async function saveSlots(){
 // auto-save debounce timer (isAuto=true). Only one save runs at a time; if
 // another save is requested while one's in flight, it's queued to run right
 // after so the latest changes are never dropped.
-async function runSave(isAuto){
-  if(!currentTech)return;
-  if(saveInFlight){saveQueued=true;return;}
+async function runSave(isAuto,snap){
+  snap=snap||takeSnap();
+  if(!snap.name)return;
+  if(saveInFlight){
+    const i=saveQueue.findIndex(q=>q.weekKey===snap.weekKey&&q.name===snap.name);
+    if(i>=0) saveQueue[i]=snap; else saveQueue.push(snap);
+    return;
+  }
   saveInFlight=true;
   const btn=document.getElementById('save-btn');
   if(!isAuto){
@@ -5771,7 +5840,7 @@ async function runSave(isAuto){
   }
   try{
     try{
-      await setSlots(currentTech,techSlots);
+      await setSlots(snap.name,snap.slots,snap.notes,snap.weekKey);
     }catch(e){
       const msg=(e&&e.status===403)
         ? e.message
@@ -5782,7 +5851,7 @@ async function runSave(isAuto){
     // Push to shared mailbox calendar
     try{
       if(!isAuto)btn.innerHTML='<svg width="13" height="13" fill="none" viewBox="0 0 24 24" style="animation:spin .8s linear infinite"><path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg> Syncing calendar…';
-      const count = await pushToCalendar();
+      const count = await pushToCalendar(snap);
       showMsg('save-msg',(isAuto?'✓ Auto-saved':'✓ Saved')+' & synced '+count+' slot'+(count!==1?'s':'')+' to shared calendar','ok');
     }catch(e){
       console.error('Calendar sync error:',e);
@@ -5794,7 +5863,8 @@ async function runSave(isAuto){
       btn.innerHTML='<svg width="13" height="13" fill="none" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg> Save';
     }
     saveInFlight=false;
-    if(saveQueued){saveQueued=false;scheduleAutoSave();}
+    const next=saveQueue.shift();
+    if(next) runSave(true,next);
   }
 }
 
@@ -6278,7 +6348,7 @@ async function renderManager(){
     return;
   }
 
-  const techData=names.map(n=>({name:n,slotSets:normalizeSlots(getSlots(n))}));
+  const techData=names.map(n=>({name:n,slotSets:normalizeSlots(getSlots(n)),notes:getNotes(n)}));
   const total=techData.length;
   subLbl.textContent=`Week of ${week.label} · ${total} tech${total!==1?'s':''} submitted`;
 
@@ -6329,7 +6399,7 @@ function buildIndividual(techData){
   const today=isCurrentWeek?todayDayIdx():-1;
 
   let html='<div class="tech-list">';
-  techData.forEach(({name,slotSets},idx)=>{
+  techData.forEach(({name,slotSets,notes},idx)=>{
     const c=TECH_COLORS[idx%TECH_COLORS.length];
     // unavailSlots = how many slots marked unavailable; available = total - unavail
     const unavailSlots=slotSets.reduce((a,s)=>a+s.size,0);
@@ -6363,7 +6433,10 @@ function buildIndividual(techData){
       });
       html+='</div>';
     }
-    html+='</div></div></div></div></div>';
+    html+='</div></div>';
+    const noteLines=(notes||[]).map((t,i)=>t?`<div><b>${DAYS[i]}</b>${esc(t)}</div>`:'').join('');
+    if(noteLines) html+=`<div class="tech-notes">${noteLines}</div>`;
+    html+='</div></div></div>';
   });
 
   // Legend
@@ -6892,7 +6965,14 @@ const JCITDispatch=(function(){
     const matches=names.filter(n=>normNameKey(n)===target);
     return matches.length===1?matches[0]:name;
   }
+  // Adds the person's note for that day (editors and the person themselves only ever have notes loaded).
   function availabilityFor(name,dateStr){
+    const a=availabilityBase(name,dateStr), d=dayIndexOfDate(dateStr);
+    if(!a||d<0||d>6) return a;
+    const note=(getNotes(resolveAvailName(name))[d]||'').trim();
+    return note?Object.assign({},a,{note}):a;
+  }
+  function availabilityBase(name,dateStr){
     const dayIdx=dayIndexOfDate(dateStr);
     if(dayIdx<0||dayIdx>6) return null;
     const slots=getSlots(resolveAvailName(name));
@@ -6911,7 +6991,7 @@ const JCITDispatch=(function(){
   function weekAvailabilityTooltip(name){
     return weekDates().map((d,i)=>{
       const a=availabilityFor(name,toISO(d));
-      return DAYS[i]+': '+(a?a.text:'—');
+      return DAYS[i]+': '+(a?a.text+(a.note?' ('+a.note+')':''):'—');
     }).join('\n');
   }
 
@@ -7322,7 +7402,7 @@ const JCITDispatch=(function(){
         || ((x.booked.length?1:0)-(y.booked.length?1:0)))
       .map(({w,avail,booked})=>{
       const isTech=(j.technicians||[]).indexOf(w.name)>=0, isLead=(j.lead||[]).indexOf(w.name)>=0, a=avatarFor(w.name);
-      const availHtml=avail?`<div style="font-size:11px;color:${availColor[avail.status]};margin-top:2px">${esc(avail.text)}</div>`:'';
+      const availHtml=avail?`<div style="font-size:11px;color:${availColor[avail.status]};margin-top:2px">${esc(avail.text)}${avail.note?` <span style="color:var(--text2)">· “${esc(avail.note)}”</span>`:''}</div>`:'';
       const bookedHtml=!booked.length?'':(booked.length>=3
         ? `<div class="dp-booked-flag" title="${esc(booked.map(o=>o.project+(o.startTime?' · '+o.startTime:'')).join('\n'))}">⚠ On ${booked.length} other jobs this day</div>`
         : `<div class="dp-booked-flag">⚠ Also on:${booked.map(o=>`<div style="margin-left:15px">${fmtBookedJob(o)}</div>`).join('')}</div>`);
@@ -9798,8 +9878,9 @@ async function getApiToken(){
   }
 }
 
-async function pushToCalendar(){
-  const week = getSelectedWeek();
+async function pushToCalendar(snap){
+  const who = snap.name;
+  const week = weekMetaFromKey(snap.weekKey);
   const token = await getGraphToken();
   const authHeader = { 'Authorization': 'Bearer ' + token };
 
@@ -9826,7 +9907,7 @@ async function pushToCalendar(){
   if(viewData.value){
     const toDelete = viewData.value.filter(ev =>
       (ev.subject || '').includes('[JCIT]') &&
-      (ev.subject || '').includes(currentTech)
+      (ev.subject || '').includes(who)
     );
     for(const ev of toDelete){
       await fetch(`${GRAPH_BASE}/users/${SHARED_MAILBOX}/events/${ev.id}`, {
@@ -9859,7 +9940,7 @@ async function pushToCalendar(){
 
   // Always iterate exactly 7 days (Mon–Sun), filling missing days with empty Sets
   // to guard against stale localStorage data that was saved with fewer days.
-  const slots7 = Array.from({length: 7}, (_, i) => techSlots[i] || new Set());
+  const slots7 = Array.from({length: 7}, (_, i) => snap.slots[i] || new Set());
 
   slots7.forEach((daySlots, dayIdx) => {
     // Use monDate (already UTC-normalised to midnight) + offset for reliable date strings
@@ -9879,7 +9960,7 @@ async function pushToCalendar(){
           const sh = Math.floor(absStart / 2), sm = (absStart % 2) * 30;
           const eh = Math.floor(absEnd   / 2), em = (absEnd   % 2) * 30;
           events.push({
-            subject: `[JCIT] ${currentTech} — ${isAvail ? 'Available' : 'Unavailable'}`,
+            subject: `[JCIT] ${who} — ${isAvail ? 'Available' : 'Unavailable'}`,
             categories: [isAvail ? CAL_CATEGORY_AVAIL : CAL_CATEGORY_UNAVAIL],
             start: { dateTime: `${dateStr}T${pad(sh)}:${pad(sm)}:00`, timeZone: 'Pacific Standard Time' },
             end:   { dateTime: `${dateStr}T${pad(eh)}:${pad(em)}:00`, timeZone: 'Pacific Standard Time' },

@@ -13,6 +13,27 @@ function docId(weekKey, name) {
   return `${weekKey}__${slugify(name)}`;
 }
 
+// Optional per-day "why I can't work" notes: { "0": "dentist at 2", ... } keyed by day index (0 = Monday).
+// Days with no text are left out. Notes can be personal, so only editors and the person who wrote them are
+// ever sent them (see canSeeNotes); everyone else gets the slots alone.
+const NOTE_MAX = 200;
+function cleanNotes(input) {
+  if (input === null) return {};
+  if (typeof input !== 'object') return undefined; // not a notes value at all
+  const out = {};
+  const entries = Array.isArray(input) ? input.map((v, i) => [i, v]) : Object.entries(input);
+  for (const [k, v] of entries) {
+    const day = Number(k);
+    if (!Number.isInteger(day) || day < 0 || day > 6 || typeof v !== 'string') continue;
+    const text = v.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX);
+    if (text) out[String(day)] = text;
+  }
+  return out;
+}
+function canSeeNotes(user, name) {
+  return !!user.isEditor || slugify(name) === slugify(user.name);
+}
+
 // Mirrors getNames()/getSlots(n) for a whole week at once (manager/crew calendar view),
 // and mirrors deleteAll() via DELETE (manager's "clear all submissions for this week").
 app.http('availabilityWeek', {
@@ -40,11 +61,16 @@ app.http('availabilityWeek', {
 
       const { resources } = await container.items
         .query({
-          query: 'SELECT c.name, c.slots FROM c WHERE c.weekKey = @weekKey',
+          query: 'SELECT c.name, c.slots, c.notes FROM c WHERE c.weekKey = @weekKey',
           parameters: [{ name: '@weekKey', value: weekKey }],
         })
         .fetchAll();
-      return { jsonBody: { names: resources.map((r) => r.name), entries: resources } };
+      const entries = resources.map((r) => {
+        const e = { name: r.name, slots: r.slots };
+        if (r.notes && canSeeNotes(user, r.name)) e.notes = r.notes;
+        return e;
+      });
+      return { jsonBody: { names: resources.map((r) => r.name), entries } };
     } catch (e) {
       return authErrorResponse(e, context);
     }
@@ -67,7 +93,9 @@ app.http('availabilityUser', {
       if (request.method === 'GET') {
         try {
           const { resource } = await container.item(id, weekKey).read();
-          return { jsonBody: { slots: resource ? resource.slots : null } };
+          const out = { slots: resource ? resource.slots : null };
+          if (resource && resource.notes && canSeeNotes(user, decodedName)) out.notes = resource.notes;
+          return { jsonBody: out };
         } catch (e) {
           if (e.code === 404) return { jsonBody: { slots: null } };
           throw e;
@@ -82,6 +110,21 @@ app.http('availabilityUser', {
       }
 
       const body = await request.json();
+      // `notes` left out (an older page that only knows slots) keeps whatever notes are already saved;
+      // `notes: null` or an empty object clears them.
+      let notes;
+      if (body.notes === undefined) {
+        try {
+          const { resource } = await container.item(id, weekKey).read();
+          notes = (resource && resource.notes) || {};
+        } catch (e) {
+          if (e.code !== 404) throw e;
+          notes = {};
+        }
+      } else {
+        notes = cleanNotes(body.notes);
+        if (notes === undefined) return { status: 400, jsonBody: { error: 'notes must be an object of day notes' } };
+      }
       const doc = {
         id,
         weekKey,
@@ -90,8 +133,9 @@ app.http('availabilityUser', {
         updatedBy: user.upn,
         updatedAt: new Date().toISOString(),
       };
+      if (Object.keys(notes).length) doc.notes = notes;
       await container.items.upsert(doc);
-      audit(context, user, 'availability.put', { weekKey, name: decodedName.trim() });
+      audit(context, user, 'availability.put', { weekKey, name: decodedName.trim(), notes: Object.keys(notes).length });
       return { jsonBody: { ok: true } };
     } catch (e) {
       return authErrorResponse(e, context);
