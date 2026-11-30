@@ -93,6 +93,16 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .hdr-gear{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--border2);background:var(--surface);color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .12s,color .12s;flex:none}
 .hdr-gear:hover{background:var(--surface2);color:var(--text)}
 .hdr-feedback{height:34px;border-radius:17px;padding:0 13px 0 11px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text2);cursor:pointer;display:flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:500;transition:background .12s,color .12s;flex:none}
+.nt-btn{position:relative}
+.nt-badge{position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--red);color:#fff;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;box-sizing:border-box;border:2px solid var(--surface)}
+.nt-item{padding:10px 0;border-bottom:1px solid var(--border);display:grid;gap:2px}
+.nt-item:last-child{border-bottom:0}
+.nt-item.nt-new{background:var(--green-light);margin:0 -16px;padding:10px 16px}
+.nt-title{font-weight:600;font-size:14px}
+.nt-detail{font-size:13px;color:var(--text2)}
+.nt-time{font-size:11.5px;color:var(--text3)}
+.nt-pref{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text2)}
+.nt-empty{padding:18px 4px;text-align:center;color:var(--text3);font-size:14px}
 .hdr-feedback:hover{background:var(--surface2);color:var(--text)}
 .hdr-feedback:focus-visible,.hdr-gear:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 @media(max-width:700px){.hdr-fb-label{display:none}.hdr-feedback{width:34px;padding:0;justify-content:center;border-radius:50%}}
@@ -1057,6 +1067,10 @@ if('serviceWorker' in navigator){
   </div>
   <span class="hdr-name">Team Availability</span>
   <div class="hdr-right">
+    <button class="hdr-gear nt-btn" id="nt-btn" onclick="openAlerts(event)" title="Job alerts" aria-label="Job alerts">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9a6 6 0 1112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M10 19a2 2 0 004 0" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+      <span class="nt-badge" id="nt-badge" style="display:none"></span>
+    </button>
     <button class="hdr-feedback" id="fb-btn" onclick="openFeedback(event)" title="Suggestions &amp; feedback" aria-label="Suggestions and feedback">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 5.5A2.5 2.5 0 016.5 3h11A2.5 2.5 0 0120 5.5v8a2.5 2.5 0 01-2.5 2.5H10l-4.2 3.6a.5.5 0 01-.8-.4V16A2.5 2.5 0 014 13.5v-8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8.5h8M8 11.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span class="hdr-fb-label">Feedback</span>
@@ -9453,6 +9467,102 @@ function fbStartPolling(){
   fbPoll=setInterval(function(){ if(!document.hidden) fbRefreshCount(); },180000);
   document.addEventListener('visibilitychange',function(){ if(!document.hidden) fbRefreshCount(); });
 }
+// ── Job alerts (the bell) ─────────────────────────────────────────────────────
+// What the server found when a job you are on was added to, removed from, moved or cancelled (see
+// api/src/lib/jobAlerts.js). Everyone signed in gets their own list; the red count polls like feedback's.
+let ntUnread=0, ntPoll=null;
+async function ntApi(method,path,payload,silent){
+  const token=await (silent?getApiTokenSilent():getApiToken());
+  const res=await fetch('/api/notifications'+(path||''),{method:method,headers:Object.assign({'X-Jetcity-Authorization':'Bearer '+token},payload?{'Content-Type':'application/json'}:{}),body:payload?JSON.stringify(payload):undefined});
+  let data=null; try{ data=await res.json(); }catch(_){}
+  if(!res.ok){ const er=new Error((data&&data.error)||('Request failed ('+res.status+')')); er.status=res.status; throw er; }
+  return data;
+}
+function ntApplyCount(){
+  const el=document.getElementById('nt-badge'), btn=document.getElementById('nt-btn'); if(!el) return;
+  const n=ntUnread, txt=n>9?'9+':String(n);
+  if(n>0){ el.textContent=txt; el.style.display=''; if(btn) btn.setAttribute('aria-label','Job alerts, '+n+' new'); }
+  else { el.textContent=''; el.style.display='none'; if(btn) btn.setAttribute('aria-label','Job alerts'); }
+}
+async function ntRefreshCount(){
+  try{ const d=await ntApi('GET','?summary=1',null,true); if(typeof d.unread==='number'){ ntUnread=d.unread; ntApplyCount(); } }
+  catch(e){ /* keep the last number; the next check tries again */ }
+}
+function ntStartPolling(){
+  if(ntPoll) return;
+  ntRefreshCount();
+  ntPoll=setInterval(function(){ if(!document.hidden) ntRefreshCount(); },180000);
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) ntRefreshCount(); });
+}
+function ntWhen(iso){
+  const d=new Date(iso); if(isNaN(d)) return '';
+  return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+}
+function openAlerts(e){
+  if(e) e.stopPropagation();
+  ['info-menu','settings-menu'].forEach(function(id){ const m=document.getElementById(id); if(m) m.classList.remove('open'); });
+  const opener=document.getElementById('nt-btn');
+  const st={items:null,prefs:{emailOff:false},err:'',prefMsg:''};
+  const ov=document.createElement('div'); ov.className='dp-overlay';
+  ov.innerHTML='<div class="dp-modal" style="max-width:520px;outline:none" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="nt-title">'
+    +'<div class="dp-modal-hd"><span class="dp-modal-title" id="nt-title">Job alerts</span><button class="dp-close" data-nt="close" aria-label="Close">✕</button></div>'
+    +'<div class="dp-modal-bd" data-nt-body></div><div class="dp-modal-ft" data-nt-ft></div></div>';
+  document.body.appendChild(ov);
+  const body=ov.querySelector('[data-nt-body]'), ft=ov.querySelector('[data-nt-ft]');
+  const onKey=function(ev){
+    if(ev.key==='Escape'){ close(); return; }
+    if(ev.key!=='Tab') return;
+    const f=[].slice.call(ov.querySelectorAll('button:not([disabled]),input:not([disabled])')).filter(function(x){ return x.offsetParent!==null; });
+    if(!f.length) return;
+    const first=f[0], last=f[f.length-1], a=document.activeElement;
+    if(!ov.contains(a)){ ev.preventDefault(); first.focus(); }
+    else if(ev.shiftKey&&a===first){ ev.preventDefault(); last.focus(); }
+    else if(!ev.shiftKey&&a===last){ ev.preventDefault(); first.focus(); }
+  };
+  function close(){ ov.remove(); document.removeEventListener('keydown',onKey); if(opener) opener.focus(); }
+  document.addEventListener('keydown',onKey);
+  function render(){
+    let h='';
+    if(st.err) h+='<div class="nt-empty" role="alert">'+esc(st.err)+'</div>';
+    else if(st.items===null) h+='<div class="nt-empty" role="status">Loading…</div>';
+    else if(!st.items.length) h+='<div class="nt-empty">No alerts yet. You\'ll see one here when you\'re added to a job, or when a job you\'re on moves or is cancelled.</div>';
+    else h+=st.items.map(function(i){
+      return '<div class="nt-item'+(i.isNew?' nt-new':'')+'"><div class="nt-title">'+esc(i.title||'')+'</div>'
+        +(i.detail?'<div class="nt-detail">'+esc(i.detail)+'</div>':'')+'<div class="nt-time">'+esc(ntWhen(i.at))+'</div></div>';
+    }).join('');
+    body.innerHTML=h;
+    ft.innerHTML='<label class="nt-pref"><input type="checkbox" id="nt-email" '+(st.prefs.emailOff?'':'checked')+' data-nt="email"/> Email me about job changes</label>'
+      +'<span class="nt-pref" id="nt-pref-msg" role="status" style="margin-left:auto">'+esc(st.prefMsg)+'</span>'
+      +'<button class="btn btn-primary btn-sm" data-nt="close">Close</button>';
+  }
+  ov.addEventListener('click',function(ev){
+    if(ev.target===ov){ close(); return; }
+    const a=ev.target.closest('[data-nt]'); if(!a) return;
+    if(a.getAttribute('data-nt')==='close') close();
+  });
+  ov.addEventListener('change',async function(ev){
+    if(ev.target.id!=='nt-email') return;
+    const off=!ev.target.checked;
+    ev.target.disabled=true;
+    try{ const r=await ntApi('PUT','/prefs',{emailOff:off}); st.prefs=r.prefs||{emailOff:off}; st.prefMsg=off?'Emails off':'Emails on'; }
+    catch(err){ st.prefMsg='Could not save'; }
+    render(); const c=ov.querySelector('#nt-email'); if(c) c.focus();
+  });
+  render(); ov.querySelector('.dp-modal').focus({preventScroll:true});
+  (async function(){
+    try{
+      const d=await ntApi('GET','');
+      st.items=(d.items||[]).map(function(i){ return Object.assign({isNew:i.read===false},i); });
+      st.prefs=d.prefs||{emailOff:false};
+      const seen=st.items.filter(function(i){ return i.isNew; }).map(function(i){ return i.id; });
+      if(seen.length){ // mark only what is on screen as read (older unseen ones stay counted), but keep them highlighted in this view
+        ntApi('POST','/read',{ids:seen}).then(function(){ ntRefreshCount(); }).catch(function(){});
+      }
+    }catch(err){ st.err=String(err.message||err).slice(0,140); st.items=[]; }
+    if(document.body.contains(ov)) render();
+  })();
+}
+
 async function fbmLoad(silent){
   const my=++fbm.seq, mutAtStart=fbm.mut;
   if(!silent||fbm.items===null){ fbm.loading=true; }
@@ -9927,6 +10037,7 @@ function applyMyRole(me){
   currentUserIsCardholder=!!me.isCardholder;
   currentUserIsAccessAdmin=!!me.isAccessAdmin;
   if(currentUserIsEditor) fbStartPolling(); // red count of unfinished feedback on the Manager view tab
+  ntStartPolling(); // red count on the job-alerts bell (everyone signed in gets their own)
   // Read-only users get `is-viewer` (write controls hide); editors get
   // `is-editor`, which reveals the Manager-view tab (hidden by default).
   // Non-editors never see the Manager tab at all.
@@ -9967,6 +10078,14 @@ async function getApiToken(){
     const r = await msalInstance.acquireTokenPopup({ scopes: API_SCOPES, account: msalAccount });
     return r.accessToken;
   }
+}
+
+// For background polling only: never opens a sign-in popup (there is no click behind it). If the session needs
+// a fresh sign-in this throws and the poll quietly tries again later.
+async function getApiTokenSilent(){
+  if(!msalAccount) throw new Error('Not signed in');
+  const r = await msalInstance.acquireTokenSilent({ scopes: API_SCOPES, account: msalAccount });
+  return r.accessToken;
 }
 
 async function pushToCalendar(snap){

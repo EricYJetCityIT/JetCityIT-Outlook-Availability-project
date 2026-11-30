@@ -1,11 +1,14 @@
 const { app } = require('@azure/functions');
 const { getContainer } = require('../lib/cosmos');
-const { fetchSheet, transformSheetToDispatch } = require('../lib/smartsheet');
+const { fetchSheet, transformSheetToDispatch, resolveColumns } = require('../lib/smartsheet');
 const { safeEqual } = require('../lib/secure');
+const { sendMail, listUsers, matchDirectoryUser } = require('../lib/graph');
+const { diffJobs, recordAlerts, pruneAlerts } = require('../lib/jobAlerts');
 
 const CONTAINER_ID = 'dispatch';
 const STATE_DOC_ID = 'state';
 const SYNC_DOC_ID = 'smartsheet-sync-state';
+const ALERT_FROM = 'Ericy@jetcityit.com';
 
 async function readSyncState(container) {
   try {
@@ -15,6 +18,23 @@ async function readSyncState(container) {
     if (e.code === 404) return null;
     throw e;
   }
+}
+
+// name -> company email: the sheet's own contact list first, then the company directory (fetched once, and
+// only if someone is missing), the same two-step lookup the crew assignment write-back uses.
+function makeEmailResolver(sheet) {
+  const { emailToName } = resolveColumns(sheet);
+  const nameToEmail = new Map();
+  emailToName.forEach((name, email) => nameToEmail.set(name, email));
+  let directory = null;
+  return async (name) => {
+    const known = nameToEmail.get(name);
+    if (known) return known;
+    if (directory === null) {
+      try { directory = await listUsers(); } catch (e) { directory = []; }
+    }
+    return matchDirectoryUser(name, directory);
+  };
 }
 
 // Mirrors the "JCIT 2026 Crew Calendar" Smartsheet into the shared dispatch
@@ -28,7 +48,7 @@ async function readSyncState(container) {
 async function runSync(context, force) {
   const container = getContainer(CONTAINER_ID);
   const syncState = await readSyncState(container);
-  const sheet = await fetchSheet();
+  let sheet = await fetchSheet();
   const now = new Date().toISOString();
 
   if (!force && syncState && syncState.lastSheetModifiedAt === sheet.modifiedAt) {
@@ -37,17 +57,50 @@ async function runSync(context, force) {
     return { synced: false, jobCount: syncState.jobCount, workerCount: syncState.workerCount };
   }
 
-  const { workers, jobs, clientOptions } = transformSheetToDispatch(sheet);
-
-  await container.items.upsert({
-    id: STATE_DOC_ID,
-    workers,
-    jobs,
-    clientOptions: clientOptions || [],
-    updatedBy: 'smartsheet-sync',
-    updatedAt: now,
-    source: 'smartsheet',
-  });
+  // The write is conditional on the state it replaces, and the job alerts are the difference between exactly
+  // that stored state and this one. Two syncs running at once (the schedule plus a crew change on the site)
+  // therefore can't both alert for the same change. If a newer sync got in first (our write is refused, or
+  // the stored state came from a later read of the sheet than ours), we start again from the sheet as it is
+  // now rather than writing our older copy over theirs, which would undo their change and then re-announce it.
+  const stateRef = container.item(STATE_DOC_ID, STATE_DOC_ID);
+  let workers, jobs, clientOptions;
+  let events = [];
+  let wrote = false;
+  for (let attempt = 0; attempt < 4 && !wrote; attempt++) {
+    if (attempt > 0) sheet = await fetchSheet();
+    ({ workers, jobs, clientOptions } = transformSheetToDispatch(sheet));
+    const stateDoc = {
+      id: STATE_DOC_ID,
+      workers,
+      jobs,
+      clientOptions: clientOptions || [],
+      updatedBy: 'smartsheet-sync',
+      updatedAt: now,
+      source: 'smartsheet',
+      sheetModifiedAt: sheet.modifiedAt || null,
+    };
+    let prev = null;
+    try {
+      ({ resource: prev } = await stateRef.read());
+    } catch (e) {
+      if (e.code !== 404) throw e;
+    }
+    if (!prev || !prev._etag) { await container.items.upsert(stateDoc); wrote = true; break; } // first state: nothing to compare with
+    if (prev.sheetModifiedAt && sheet.modifiedAt && prev.sheetModifiedAt > sheet.modifiedAt) continue;
+    try {
+      await stateRef.replace(stateDoc, { accessCondition: { type: 'IfMatch', condition: prev._etag } });
+      events = diffJobs(prev.jobs, jobs);
+      wrote = true;
+    } catch (e) {
+      if (e.code === 412 || e.statusCode === 412) continue;
+      throw e;
+    }
+  }
+  if (!wrote) {
+    // Other syncs kept getting in first; they hold newer data than ours. The next scheduled sync catches up.
+    context.log('Smartsheet sync: a newer sync kept getting in first, nothing written this time.');
+    return { synced: false, jobCount: syncState ? syncState.jobCount : 0, workerCount: syncState ? syncState.workerCount : 0 };
+  }
 
   await container.items.upsert({
     id: SYNC_DOC_ID,
@@ -59,6 +112,16 @@ async function runSync(context, force) {
   });
 
   context.log(`Smartsheet synced: ${jobs.length} jobs, ${workers.length} workers.`);
+  // Job alerts (see lib/jobAlerts.js) are best effort: the sync above is already saved.
+  try {
+    if (events.length) {
+      const r = await recordAlerts(container, events, { sendMail, resolveEmail: makeEmailResolver(sheet), from: ALERT_FROM, log: (m) => context.log(m) });
+      context.log(`Job alerts: ${events.length} changes, ${r.stored} stored, ${r.emailed} emailed${r.suppressed ? ' (suppressed as a bulk edit)' : ''}.`);
+    }
+    await pruneAlerts(container);
+  } catch (e) {
+    context.log(`Job alerts failed (the sync itself is fine): ${String((e && e.message) || e).slice(0, 200)}`);
+  }
   return { synced: true, jobCount: jobs.length, workerCount: workers.length };
 }
 
