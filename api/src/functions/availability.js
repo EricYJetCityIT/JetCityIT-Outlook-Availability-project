@@ -2,6 +2,7 @@ const { app } = require('@azure/functions');
 const { requireUser, requireEditor, deny, AuthError, authErrorResponse } = require('../lib/auth');
 const { getContainer } = require('../lib/cosmos');
 const { audit } = require('../lib/audit');
+const { DEFAULT_PK, WEEK_RE, defaultsApplyTo, cleanSlots, readDefaults } = require('../lib/availabilityDefaults');
 
 const CONTAINER_ID = 'availability';
 
@@ -48,6 +49,8 @@ app.http('availabilityWeek', {
 
       if (request.method === 'DELETE') {
         requireEditor(user); // clearing everyone's submissions for a week is editor-only
+        // Only real week keys: 'default' is the partition holding everyone's standing default week.
+        if (!WEEK_RE.test(weekKey)) return { status: 400, jsonBody: { error: 'Bad week' } };
         const { resources } = await container.items
           .query({
             query: 'SELECT c.id FROM c WHERE c.weekKey = @weekKey',
@@ -70,7 +73,15 @@ app.http('availabilityWeek', {
         if (r.notes && canSeeNotes(user, r.name)) e.notes = r.notes;
         return e;
       });
-      return { jsonBody: { names: resources.map((r) => r.name), entries } };
+      // Current and future weeks: anyone with a standing default week and no saved week of their own is
+      // laid over with that default (flagged fromDefault so the page can say so). Their notes stay out of it.
+      if (defaultsApplyTo(weekKey)) {
+        const have = new Set(resources.map((r) => slugify(r.name)));
+        (await readDefaults(container)).forEach((d) => {
+          if (!have.has(slugify(d.name))) entries.push({ name: d.name, slots: d.slots, fromDefault: true });
+        });
+      }
+      return { jsonBody: { names: entries.map((e) => e.name), entries } };
     } catch (e) {
       return authErrorResponse(e, context);
     }
@@ -88,6 +99,7 @@ app.http('availabilityUser', {
       const { weekKey, name } = request.params;
       const decodedName = decodeURIComponent(name);
       const container = getContainer(CONTAINER_ID);
+      if (request.method === 'PUT' && !WEEK_RE.test(weekKey)) return { status: 400, jsonBody: { error: 'Bad week' } };
       const id = docId(weekKey, decodedName);
 
       if (request.method === 'GET') {
@@ -136,6 +148,63 @@ app.http('availabilityUser', {
       if (Object.keys(notes).length) doc.notes = notes;
       await container.items.upsert(doc);
       audit(context, user, 'availability.put', { weekKey, name: decodedName.trim(), notes: Object.keys(notes).length });
+      return { jsonBody: { ok: true } };
+    } catch (e) {
+      return authErrorResponse(e, context);
+    }
+  },
+});
+
+// A person's standing default week (see lib/availabilityDefaults.js). Anyone signed in may read one (the slots
+// are already visible to everyone through the week read); only the person, or an editor, may change it.
+app.http('availabilityDefault', {
+  methods: ['GET', 'PUT', 'DELETE'],
+  authLevel: 'anonymous',
+  route: 'availability-default/{name}',
+  handler: async (request, context) => {
+    try {
+      const user = await requireUser(request);
+      const decodedName = decodeURIComponent(request.params.name).trim();
+      if (!decodedName || decodedName.length > 120) return { status: 400, jsonBody: { error: 'Bad name' } };
+      const container = getContainer(CONTAINER_ID);
+      const id = `${DEFAULT_PK}__${slugify(decodedName)}`;
+
+      if (request.method === 'GET') {
+        try {
+          const { resource } = await container.item(id, DEFAULT_PK).read();
+          return { jsonBody: { slots: resource ? resource.slots : null } };
+        } catch (e) {
+          if (e.code === 404) return { jsonBody: { slots: null } };
+          throw e;
+        }
+      }
+
+      if (!user.isEditor && slugify(decodedName) !== slugify(user.name)) {
+        deny(user, 'You can only change your own default week.');
+      }
+
+      if (request.method === 'DELETE') {
+        try {
+          await container.item(id, DEFAULT_PK).delete();
+        } catch (e) {
+          if (e.code !== 404) throw e;
+        }
+        audit(context, user, 'availability.default.delete', { name: decodedName });
+        return { jsonBody: { ok: true } };
+      }
+
+      const body = await request.json().catch(() => null);
+      const slots = body ? cleanSlots(body.slots) : null;
+      if (!slots) return { status: 400, jsonBody: { error: 'slots must be seven days of slot numbers' } };
+      await container.items.upsert({
+        id,
+        weekKey: DEFAULT_PK,
+        name: decodedName,
+        slots,
+        updatedBy: user.upn,
+        updatedAt: new Date().toISOString(),
+      });
+      audit(context, user, 'availability.default.put', { name: decodedName });
       return { jsonBody: { ok: true } };
     } catch (e) {
       return authErrorResponse(e, context);

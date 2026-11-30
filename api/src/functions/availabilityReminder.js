@@ -5,6 +5,7 @@ const { sendMail, listUsers } = require('../lib/graph');
 const { safeEqual } = require('../lib/secure');
 const { audit } = require('../lib/audit');
 const { readInactiveNames, applyInactive } = require('../lib/crewInactive');
+const { readDefaults } = require('../lib/availabilityDefaults');
 
 const AVAILABILITY_CONTAINER = 'availability';
 const DISPATCH_CONTAINER = 'dispatch';
@@ -123,11 +124,20 @@ async function runReminder(context, { dryRun = false } = {}) {
     { key: weekKeyOf(nextMonday), label: weekLabel(nextMonday) },
   ];
 
-  const [workers, submittedByWeek] = await Promise.all([
+  const [workers, submittedByWeek, defaults] = await Promise.all([
     activeWorkerNames(),
     Promise.all(weeks.map((w) => submittedNames(w.key))),
+    readDefaults(getContainer(AVAILABILITY_CONTAINER)),
   ]);
-  const hasSubmitted = submittedByWeek.map((names) => submissionLookup(names));
+  // Someone with a standing default week (this week and next are both current-or-future) counts as done:
+  // their default fills any week they haven't saved, so there is nothing left to remind them about.
+  const defaultNames = defaults.map((d) => d.name);
+  // De-duplicated, because submissionLookup's first-name + last-initial match only counts a name that is unique.
+  const hasSubmitted = submittedByWeek.map((names) => {
+    const all = new Map();
+    names.concat(defaultNames).forEach((n) => all.set(n.trim().toLowerCase(), n));
+    return submissionLookup([...all.values()]);
+  });
 
   // name -> [missing week labels]
   const missing = new Map();

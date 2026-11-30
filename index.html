@@ -312,6 +312,11 @@ input[type=text]::placeholder{color:var(--text3)}
 .grid-col-heads span.dayhead.dayoff{background:var(--unavail-bg);color:var(--unavail-text)}
 .grid-col-heads span.dayhead.dayoff:hover{background:#FECACA}
 .slot-row{display:grid;grid-template-columns:46px repeat(7,1fr);gap:3px;margin-bottom:3px}
+.default-bar{display:grid;gap:8px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--border)}
+.default-bar [hidden]{display:none}
+.db-row{display:flex;gap:8px;flex-wrap:wrap}
+.db-note{font-size:13px;padding:8px 12px;border-radius:8px;background:var(--green-light);color:var(--green-dark)}
+.db-help{font-size:12px;color:var(--text3)}
 .day-notes{margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:grid;gap:8px}
 .day-notes .field-lbl{margin-bottom:0}
 .dn-opt{font-weight:400;font-size:12px;color:var(--text3)}
@@ -1237,6 +1242,16 @@ if('serviceWorker' in navigator){
         </div>
       </div>
       <div class="card-body" style="padding-top:16px">
+        <div class="default-bar" id="default-bar">
+          <div class="db-note" id="db-note" hidden>This week is filled in from your default week. Change anything and it becomes this week's own.</div>
+          <div class="db-row">
+            <button class="btn btn-ghost btn-sm" id="db-save" onclick="saveMyDefault()">Save this week as my default</button>
+            <button class="btn btn-ghost btn-sm" id="db-apply" onclick="applyMyDefault()" hidden>Use my default for this week</button>
+            <button class="btn btn-ghost btn-sm" id="db-remove" onclick="removeMyDefault()" hidden>Remove my default</button>
+          </div>
+          <div class="db-help" id="db-help">A default week fills in every current or future week you haven't saved yet.</div>
+          <div class="msg" id="default-msg"></div>
+        </div>
         <div class="grid-outer"><div class="slot-grid" id="slot-grid"></div></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;flex-wrap:wrap;gap:8px">
           <div class="legend">
@@ -1646,7 +1661,7 @@ async function onWeekChanged(){
 // In-memory cache for the currently-selected week, populated by
 // ensureAvailabilityLoaded() and read synchronously by getNames()/getSlots()
 // so existing render code doesn't need to become async-aware of every read.
-let availCache={weekKey:null,names:[],slotsByName:{},notesByName:{}};
+let availCache={weekKey:null,names:[],slotsByName:{},notesByName:{},fromDefault:{}};
 let availLoading=null; // {weekKey, promise} — in-flight load, if any
 
 function availSlugKey(n){return n.trim().toLowerCase()}
@@ -1663,9 +1678,9 @@ function ensureAvailabilityLoaded(weekKey){
       const res=await fetch('/api/availability/'+encodeURIComponent(weekKey),{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
       if(res.ok){
         const data=await res.json();
-        const next={weekKey,names:data.names||[],slotsByName:{},notesByName:{}};
+        const next={weekKey,names:data.names||[],slotsByName:{},notesByName:{},fromDefault:{}};
         // notes only arrive for the signed-in person and for editors (the server strips everyone else's)
-        (data.entries||[]).forEach(e=>{next.slotsByName[availSlugKey(e.name)]=e.slots; if(e.notes) next.notesByName[availSlugKey(e.name)]=e.notes});
+        (data.entries||[]).forEach(e=>{next.slotsByName[availSlugKey(e.name)]=e.slots; if(e.notes) next.notesByName[availSlugKey(e.name)]=e.notes; if(e.fromDefault) next.fromDefault[availSlugKey(e.name)]=true});
         availCache=next;
       }
     }catch(e){console.error('Failed to load availability:',e)}
@@ -1675,6 +1690,8 @@ function ensureAvailabilityLoaded(weekKey){
   return promise;
 }
 
+// True when this person has no saved week here and their standing default week is standing in for it.
+function isFromDefault(n){return availCache.weekKey===selectedWeekKey&&!!(availCache.fromDefault||{})[availSlugKey(n)]}
 function getNames(){return availCache.weekKey===selectedWeekKey?availCache.names.slice():[]}
 function getSlots(n){
   if(availCache.weekKey!==selectedWeekKey)return null;
@@ -1695,6 +1712,7 @@ async function setSlots(n,ss,notes,weekKeyArg){
     const k=availSlugKey(n);
     if(!(k in availCache.slotsByName)) availCache.names.push(n.trim());
     availCache.slotsByName[k]=raw;
+    delete availCache.fromDefault[k]; // saved: this week is now the person's own
     const o={}; noteList.forEach((t,i)=>{ if(t.trim()) o[i]=t.trim(); });
     if(Object.keys(o).length) availCache.notesByName[k]=o; else delete availCache.notesByName[k];
   }
@@ -1718,11 +1736,17 @@ async function setSlots(n,ss,notes,weekKeyArg){
 function normalizeSlots(saved){
   return DAYS.map((_,i)=>(saved&&saved[i])?saved[i]:new Set());
 }
+// Re-reads the selected week from the server (a standing default week is laid over unsaved weeks there, so
+// anything that changes a default or clears a week has to start from what the server now says).
+async function reloadAvailability(){
+  availCache={weekKey:null,names:[],slotsByName:{},notesByName:{},fromDefault:{}};
+  await ensureAvailabilityLoaded(selectedWeekKey);
+}
 async function deleteAll(){
   const weekKey=selectedWeekKey;
-  availCache={weekKey,names:[],slotsByName:{},notesByName:{}};
   const token=await getApiToken();
   await fetch('/api/availability/'+encodeURIComponent(weekKey),{method:'DELETE',headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+  await reloadAvailability();
 }
 
 // ── Tabs ──────────────────────────────────────────────────────────────────────
@@ -5571,6 +5595,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'){const b=document.g
 // ── Tech view ─────────────────────────────────────────────────────────────────
 let techSlots=DAYS.map(()=>new Set());
 let techNotes=DAYS.map(()=>''); // optional per-day reasons, Mon..Sun
+let techDefault=null;           // the person's standing default week (7 Sets of unavailable slots) or null
 let currentTech='';
 let autoSaveTimer=null;
 let saveInFlight=false;
@@ -5617,6 +5642,8 @@ async function loadSlots(){
   const saved=getSlots(name);
   techSlots=normalizeSlots(saved);
   techNotes=getNotes(name);
+  techDefault=null; updateDefaultBar();
+  loadMyDefault(name);
   document.getElementById('grid-title').textContent='Hi '+name.split(' ')[0]+'! Tap any slots you\'re unavailable';
   document.getElementById('slot-card').style.display='block';
   document.getElementById('slot-card').scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -5661,8 +5688,70 @@ function renderGrid(){
   }
   document.getElementById('slot-grid').innerHTML=html;
   renderDayNotes();
+  updateDefaultBar();
   updateBadge();
   attachDragListeners();
+}
+
+// ── Default week ──────────────────────────────────────────────────────────────
+// One standing pattern per person that fills any current or future week they haven't saved (the server lays
+// it over; nothing is copied into the weeks). "Use my default for this week" copies it into the grid, which
+// then saves as this week's own like any other edit.
+async function defaultCall(name,method,body){
+  const token=await getApiToken();
+  const res=await fetch('/api/availability-default/'+encodeURIComponent(name),{
+    method,headers:Object.assign({'X-Jetcity-Authorization':'Bearer '+token},body?{'Content-Type':'application/json'}:{}),
+    body:body?JSON.stringify(body):undefined});
+  if(!res.ok){ let m='Could not reach your default week'; try{ m=(await res.json()).error||m; }catch(_){} const e=new Error(m); e.status=res.status; throw e; }
+  return res.json().catch(()=>({}));
+}
+async function loadMyDefault(name){
+  try{
+    const d=await defaultCall(name,'GET');
+    if(currentTech!==name) return; // switched person while it loaded
+    techDefault=d.slots?DAYS.map((_,i)=>new Set(d.slots[i]||[])):null;
+  }catch(e){ console.error('default week load failed',e); techDefault=null; }
+  updateDefaultBar();
+}
+function updateDefaultBar(){
+  const note=document.getElementById('db-note'); if(!note) return;
+  note.hidden=!(currentTech&&isFromDefault(currentTech));
+  document.getElementById('db-apply').hidden=!techDefault;
+  document.getElementById('db-remove').hidden=!techDefault;
+  document.getElementById('db-save').textContent=techDefault?'Update my default from this week':'Save this week as my default';
+}
+async function saveMyDefault(){
+  if(!currentTech) return;
+  const snap=takeSnap();
+  if(!confirm("Use this week's unavailable times as your default week? It will fill in every current or future week you haven't saved yet.")) return;
+  try{
+    await defaultCall(snap.name,'PUT',{slots:snap.slots.map(s=>[...s])});
+    if(currentTech===snap.name) techDefault=snap.slots;
+    await reloadAvailability(); // unsaved weeks now show the new default
+    showMsg('default-msg',"✓ Default week saved. Weeks you haven't saved will use it.",'ok');
+  }catch(e){ showMsg('default-msg',e.message||'Could not save your default week','err'); }
+  updateDefaultBar();
+}
+function applyMyDefault(){
+  if(!currentTech||!techDefault) return;
+  techSlots=techDefault.map(s=>new Set(s));
+  renderGrid(); scheduleAutoSave();
+  showMsg('default-msg','Default week applied to this week.','ok');
+}
+async function removeMyDefault(){
+  if(!currentTech||!techDefault) return;
+  if(!confirm("Remove your default week? Weeks you haven't saved will show as having nothing submitted again.")) return;
+  const name=currentTech, wasFromDefault=isFromDefault(name);
+  try{
+    await defaultCall(name,'DELETE');
+    if(currentTech===name) techDefault=null;
+    await reloadAvailability();
+    if(wasFromDefault&&currentTech===name){ // this week was only ever the default: show what is really saved (nothing)
+      techSlots=normalizeSlots(getSlots(name)); techNotes=getNotes(name); renderGrid();
+    }
+    showMsg('default-msg','Default week removed.','ok');
+  }catch(e){ showMsg('default-msg',e.message||'Could not remove your default week','err'); }
+  updateDefaultBar();
 }
 
 // "Why you can't work": one optional text box per day, shown for days with unavailable time (or an existing
@@ -5841,6 +5930,7 @@ async function runSave(isAuto,snap){
   try{
     try{
       await setSlots(snap.name,snap.slots,snap.notes,snap.weekKey);
+      updateDefaultBar(); // a saved week no longer counts as "filled in from your default"
     }catch(e){
       const msg=(e&&e.status===403)
         ? e.message
@@ -6348,9 +6438,10 @@ async function renderManager(){
     return;
   }
 
-  const techData=names.map(n=>({name:n,slotSets:normalizeSlots(getSlots(n)),notes:getNotes(n)}));
+  const techData=names.map(n=>({name:n,slotSets:normalizeSlots(getSlots(n)),notes:getNotes(n),fromDefault:isFromDefault(n)}));
   const total=techData.length;
-  subLbl.textContent=`Week of ${week.label} · ${total} tech${total!==1?'s':''} submitted`;
+  const nDef=techData.filter(t=>t.fromDefault).length;
+  subLbl.textContent=`Week of ${week.label} · ${total} tech${total!==1?'s':''} submitted`+(nDef?` (${nDef} from a default week)`:'');
 
   // overlapCount = number of techs AVAILABLE at each slot (i.e. did NOT mark it
   // unavailable); feeds the "max overlap" stat pill below.
@@ -6399,7 +6490,7 @@ function buildIndividual(techData){
   const today=isCurrentWeek?todayDayIdx():-1;
 
   let html='<div class="tech-list">';
-  techData.forEach(({name,slotSets,notes},idx)=>{
+  techData.forEach(({name,slotSets,notes,fromDefault},idx)=>{
     const c=TECH_COLORS[idx%TECH_COLORS.length];
     // unavailSlots = how many slots marked unavailable; available = total - unavail
     const unavailSlots=slotSets.reduce((a,s)=>a+s.size,0);
@@ -6409,7 +6500,7 @@ function buildIndividual(techData){
         <div class="avatar" style="background:${c.light};color:${c.text};border-color:${c.fill}">${initials(name)}</div>
         <div class="tech-info">
           <div class="tech-name-lbl">${esc(name)}</div>
-          <div class="tech-hrs-lbl">${(availSlots*.5).toFixed(1)} hrs available</div>
+          <div class="tech-hrs-lbl">${(availSlots*.5).toFixed(1)} hrs available${fromDefault?' · from default week':''}</div>
         </div>
         <span class="hrs-tag" style="font-size:11px;background:${c.light};color:${c.text}">${availSlots} slots free</span>
       </div>
@@ -6451,7 +6542,7 @@ function buildIndividual(techData){
 }
 
 async function confirmClear(){
-  if(confirm('Clear all submissions for week of '+getSelectedWeek().label+'?')){await deleteAll();renderManager();}
+  if(confirm('Clear all submissions for week of '+getSelectedWeek().label+'?\n\nPeople who have a default week set will still show from it (a default is removed by the person, not here).')){await deleteAll();renderManager();}
 }
 
 // ── Crew calendar / Dispatch board ──────────────────────────────────────────
