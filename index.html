@@ -9498,11 +9498,131 @@ function ntWhen(iso){
   const d=new Date(iso); if(isNaN(d)) return '';
   return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 }
+// ── Phone notifications (push) ────────────────────────────────────────────────
+// The same job alerts as push notifications on this phone or browser (service worker: sw.js; server:
+// api/src/lib/webpush.js). The installed app asks ONCE, the first time it is opened after this shipped, with a
+// dialog the person has to answer; after that the bell has a switch. The phone's own permission prompt always
+// has the last word, and a "blocked" answer can only be undone in the phone's settings.
+let pushBooted=false;
+function pushSupported(){ return ('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window); }
+function isStandaloneApp(){
+  try{ return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true; }catch(_){ return false; }
+}
+function pushKeyBytes(b64){
+  const pad='='.repeat((4-b64.length%4)%4), raw=atob((b64+pad).replace(/-/g,'+').replace(/_/g,'/'));
+  const out=new Uint8Array(raw.length); for(let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i); return out;
+}
+async function pushApi(method,path,payload,silent){
+  const token=await (silent?getApiTokenSilent():getApiToken());
+  const res=await fetch('/api/push'+path,{method:method,headers:Object.assign({'X-Jetcity-Authorization':'Bearer '+token},payload?{'Content-Type':'application/json'}:{}),body:payload?JSON.stringify(payload):undefined});
+  let data=null; try{ data=await res.json(); }catch(_){}
+  if(!res.ok){ const er=new Error((data&&data.error)||('Request failed ('+res.status+')')); er.status=res.status; throw er; }
+  return data;
+}
+// Subscribes this device (if it isn't already) and tells the server; safe to repeat.
+async function pushRegister(silent){
+  const reg=await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub){
+    const k=await pushApi('GET','/key',null,silent);
+    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(k.publicKey)});
+  }
+  const j=sub.toJSON();
+  await pushApi('POST','/subscribe',{endpoint:j.endpoint,keys:j.keys},silent);
+  return sub;
+}
+// Needs a tap behind it (the permission prompt). Returns 'granted' | 'denied' | 'default' | 'unsupported'.
+async function pushEnable(){
+  if(!pushSupported()) return 'unsupported';
+  let perm=Notification.permission;
+  if(perm==='default'){ pushMarkAsked(); perm=await Notification.requestPermission(); }
+  if(perm!=='granted') return perm;
+  await pushRegister(false);
+  return 'granted';
+}
+async function pushDisable(){
+  if(!pushSupported()) return;
+  const reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription();
+  if(!sub) return;
+  const ep=sub.endpoint; await sub.unsubscribe();
+  try{ await pushApi('POST','/unsubscribe',{endpoint:ep}); }catch(_){ /* the server forgets a dead device on its next send */ }
+}
+async function pushState(){
+  if(!pushSupported()) return {supported:false};
+  const perm=Notification.permission; let on=false;
+  if(perm==='granted'){ try{ const reg=await navigator.serviceWorker.ready; on=!!(await reg.pushManager.getSubscription()); }catch(_){} }
+  return {supported:true,perm:perm,on:on};
+}
+// Whether the phone's permission prompt has already been requested on this device (a flag in this browser's
+// storage, set the moment it is requested, not when our dialog is merely shown, so a dialog that was never
+// answered comes back next open). If storage is unavailable it counts as asked, so nobody is nagged.
+function pushWasAsked(){
+  try{ return !!localStorage.getItem('jc-push-asked'); }catch(_){ return true; }
+}
+function pushMarkAsked(){ try{ localStorage.setItem('jc-push-asked','1'); }catch(_){} }
+// Runs once per app open, after sign-in. Already allowed: just keep this device's registration current. Not yet
+// asked and this is the installed app: show the dialog once. Blocked, or not the installed app: nothing.
+async function pushOnOpen(){
+  if(pushBooted) return; pushBooted=true;
+  if(!pushSupported()) return;
+  const perm=Notification.permission;
+  if(perm==='granted'){ try{ await pushRegister(true); }catch(_){ /* try again next open */ } return; }
+  if(perm==='denied'||!isStandaloneApp()) return;
+  if(pushWasAsked()) return;
+  showPushPrompt();
+}
+// The one-time dialog. It can't be dismissed until the person has answered the phone's prompt (a safety "Close"
+// appears after 15 s in case a phone never shows it).
+function showPushPrompt(){
+  if(document.getElementById('push-prompt')) return;
+  const ov=document.createElement('div'); ov.className='dp-overlay'; ov.id='push-prompt';
+  ov.innerHTML='<div class="dp-modal" style="max-width:420px;outline:none" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="pp-title">'
+    +'<div class="dp-modal-hd"><span class="dp-modal-title" id="pp-title">Turn on job notifications</span></div>'
+    +'<div class="dp-modal-bd" data-pp-body><p style="margin:0 0 10px">Get a notification on this phone when you\'re added to a job, or when a job you\'re on moves, changes place or is cancelled.</p><p class="nt-time" style="margin:0">Your phone will ask to allow notifications. Tap Allow.</p></div>'
+    +'<div class="dp-modal-ft" data-pp-ft><button class="btn btn-primary" data-pp="go">Turn on notifications</button></div></div>';
+  document.body.appendChild(ov);
+  const body=ov.querySelector('[data-pp-body]'), ft=ov.querySelector('[data-pp-ft]'), box=ov.querySelector('.dp-modal');
+  let answered=false;
+  const finish=function(msg){
+    answered=true; clearTimeout(safety);
+    body.innerHTML='<p role="status" style="margin:0">'+esc(msg)+'</p>';
+    ft.innerHTML='<button class="btn btn-primary" data-pp="close">Done</button>';
+    const b=ft.querySelector('button'); if(b) b.focus();
+  };
+  const safety=setTimeout(function(){ if(!answered&&!ft.querySelector('[data-pp="close"]')) ft.insertAdjacentHTML('beforeend',' <button class="btn" data-pp="close">Close</button>'); },15000);
+  ov.addEventListener('keydown',function(ev){ if(ev.key==='Tab'){ const f=[].slice.call(ov.querySelectorAll('button')); if(!f.length) return; const first=f[0], last=f[f.length-1]; if(!ov.contains(document.activeElement)){ ev.preventDefault(); first.focus(); } else if(ev.shiftKey&&document.activeElement===first){ ev.preventDefault(); last.focus(); } else if(!ev.shiftKey&&document.activeElement===last){ ev.preventDefault(); first.focus(); } } });
+  ov.addEventListener('click',async function(ev){
+    const a=ev.target.closest('[data-pp]'); if(!a) return;
+    if(a.getAttribute('data-pp')==='close'){ clearTimeout(safety); ov.remove(); return; }
+    a.disabled=true; a.textContent='Waiting for your phone…';
+    try{
+      const r=await pushEnable();
+      if(r==='granted') finish('Notifications are on. You\'ll hear about job changes on this phone.');
+      else finish('Notifications are off. You can turn them on later from the bell at the top of the page, or in your phone\'s settings.');
+    }catch(err){ finish('Could not turn notifications on right now. You can try again from the bell at the top of the page.'); }
+  });
+  box.focus({preventScroll:true}); const go=ov.querySelector('[data-pp="go"]'); if(go) go.focus();
+}
+// A tapped push while the app is already open: the service worker brings it forward and sends this message.
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.addEventListener('message',function(ev){
+    if(ev&&ev.data&&ev.data.type==='open-alerts'&&!document.getElementById('nt-title')) openAlerts();
+  });
+}
+// A tapped push that had to open the app fresh lands on /?alerts=1: show the bell right away.
+function ntOpenFromLink(){
+  try{
+    if(!/[?&]alerts=1(&|$)/.test(location.search)) return;
+    history.replaceState(null,'',location.pathname+location.hash);
+    setTimeout(function(){ openAlerts(); },300);
+  }catch(_){}
+}
+
 function openAlerts(e){
   if(e) e.stopPropagation();
   ['info-menu','settings-menu'].forEach(function(id){ const m=document.getElementById(id); if(m) m.classList.remove('open'); });
   const opener=document.getElementById('nt-btn');
-  const st={items:null,prefs:{emailOff:false},err:'',prefMsg:''};
+  const st={items:null,prefs:{emailOff:false},err:'',prefMsg:'',push:null};
   const ov=document.createElement('div'); ov.className='dp-overlay';
   ov.innerHTML='<div class="dp-modal" style="max-width:520px;outline:none" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="nt-title">'
     +'<div class="dp-modal-hd"><span class="dp-modal-title" id="nt-title">Job alerts</span><button class="dp-close" data-nt="close" aria-label="Close">✕</button></div>'
@@ -9531,8 +9651,12 @@ function openAlerts(e){
         +(i.detail?'<div class="nt-detail">'+esc(i.detail)+'</div>':'')+'<div class="nt-time">'+esc(ntWhen(i.at))+'</div></div>';
     }).join('');
     body.innerHTML=h;
-    ft.innerHTML='<label class="nt-pref"><input type="checkbox" id="nt-email" '+(st.prefs.emailOff?'':'checked')+' data-nt="email"/> Email me about job changes</label>'
-      +'<span class="nt-pref" id="nt-pref-msg" role="status" style="margin-left:auto">'+esc(st.prefMsg)+'</span>'
+    const pu=st.push;
+    ft.innerHTML='<div style="display:grid;gap:6px;flex:1;min-width:0">'
+      +'<label class="nt-pref"><input type="checkbox" id="nt-email" '+(st.prefs.emailOff?'':'checked')+' data-nt="email"/> Email me about job changes</label>'
+      +(pu&&pu.supported?'<label class="nt-pref"><input type="checkbox" id="nt-push" '+(pu.on?'checked':'')+(pu.perm==='denied'?' disabled':'')+'/> Notify this phone</label>'
+        +(pu.perm==='denied'?'<span class="nt-time">Blocked in this phone\'s settings. Allow notifications for this app there to use this.</span>':''):'')
+      +'<span class="nt-pref" id="nt-pref-msg" role="status">'+esc(st.prefMsg)+'</span></div>'
       +'<button class="btn btn-primary btn-sm" data-nt="close">Close</button>';
   }
   ov.addEventListener('click',function(ev){
@@ -9541,6 +9665,15 @@ function openAlerts(e){
     if(a.getAttribute('data-nt')==='close') close();
   });
   ov.addEventListener('change',async function(ev){
+    if(ev.target.id==='nt-push'){
+      const want=ev.target.checked; ev.target.disabled=true;
+      try{
+        if(want){ const r=await pushEnable(); st.prefMsg=r==='granted'?'Phone notifications on':(r==='denied'?'Not allowed on this phone':'Phone notifications are off'); }
+        else { await pushDisable(); st.prefMsg='Phone notifications off'; }
+      }catch(err){ st.prefMsg='Could not change that'; }
+      st.push=await pushState(); render(); const c=ov.querySelector('#nt-push'); if(c) c.focus();
+      return;
+    }
     if(ev.target.id!=='nt-email') return;
     const off=!ev.target.checked;
     ev.target.disabled=true;
@@ -9549,6 +9682,7 @@ function openAlerts(e){
     render(); const c=ov.querySelector('#nt-email'); if(c) c.focus();
   });
   render(); ov.querySelector('.dp-modal').focus({preventScroll:true});
+  pushState().then(function(p){ st.push=p; if(document.body.contains(ov)) render(); }).catch(function(){});
   (async function(){
     try{
       const d=await ntApi('GET','');
@@ -10038,6 +10172,8 @@ function applyMyRole(me){
   currentUserIsAccessAdmin=!!me.isAccessAdmin;
   if(currentUserIsEditor) fbStartPolling(); // red count of unfinished feedback on the Manager view tab
   ntStartPolling(); // red count on the job-alerts bell (everyone signed in gets their own)
+  pushOnOpen();     // the installed app asks about phone notifications once; everyone else is left alone
+  ntOpenFromLink(); // a tapped push opens the bell
   // Read-only users get `is-viewer` (write controls hide); editors get
   // `is-editor`, which reveals the Manager-view tab (hidden by default).
   // Non-editors never see the Manager tab at all.

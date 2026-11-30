@@ -17,6 +17,7 @@ const PREFS_PREFIX = 'notifprefs:';
 const MAX_JOBS_PER_SYNC = 30;     // more distinct jobs than this changing in one sync is a bulk edit or a column remap, not news
 const MAX_EMAILS_PER_SYNC = 25;
 const EMAIL_BUDGET_MS = 12000;    // the request that triggered the sync is cut off at 45 s; stay well inside
+const PUSH_BUDGET_MS = 10000;
 const KEEP_DAYS = 45;
 const TO_RE = /^[a-z0-9][a-z0-9._%+'-]{0,63}@jetcityit\.com$/i;
 const SITE_URL = 'https://crew-calendar.jetcityit.com/';
@@ -131,7 +132,7 @@ function buildEmail(name, items) {
 // Stores the events and emails each person once. Best effort throughout: the sync that found the change has
 // already saved it, so nothing here is allowed to fail it (the caller catches). `resolveEmail(name)` returns a
 // company address or null; `sendMail` is lib/graph's.
-async function recordAlerts(container, events, { sendMail, resolveEmail, from, log = () => {}, now = new Date() }) {
+async function recordAlerts(container, events, { sendMail, resolveEmail, from, sendPush, log = () => {}, now = new Date() }) {
   if (!events.length) return { stored: 0, emailed: 0, suppressed: false };
   const jobCount = new Set(events.map((e) => e.jobId)).size;
   if (jobCount > MAX_JOBS_PER_SYNC) {
@@ -167,7 +168,24 @@ async function recordAlerts(container, events, { sendMail, resolveEmail, from, l
       try { await container.items.upsert(d); stored++; } catch (e) { log(`job alerts: could not store an alert (${e.message})`); }
     }
   }
-  return { stored, emailed, suppressed: false };
+
+  // Phone notifications: one per person, whatever their email setting (they only get one if they turned it on
+  // for a device). Best effort and time-boxed like the email; sendPush(toKey, { title, body, url }) never throws.
+  let pushed = 0;
+  if (sendPush) {
+    const jobs = [...byPerson].map(([toKey, { docs }]) => Promise.resolve()
+      .then(() => sendPush(toKey, pushText(docs)))
+      .then((r) => { if (r && r.sent) pushed += r.sent; })
+      .catch((e) => log(`job alerts: push for ${toKey} failed (${String(e && e.message).slice(0, 100)})`)));
+    await Promise.race([Promise.all(jobs), new Promise((resolve) => setTimeout(resolve, PUSH_BUDGET_MS))]);
+  }
+  return { stored, emailed, pushed, suppressed: false };
+}
+
+// The phone-sized version of a person's alerts from one sync.
+function pushText(docs) {
+  if (docs.length === 1) return { title: docs[0].title, body: docs[0].detail || '', url: '/?alerts=1', tag: 'jcit-alerts' };
+  return { title: `${docs.length} updates to your jobs`, body: docs.slice(0, 3).map((d) => d.title).join(' · '), url: '/?alerts=1', tag: 'jcit-alerts' };
 }
 
 // Removes alerts older than KEEP_DAYS (a few per call, so a sync never spends long here).
@@ -180,4 +198,4 @@ async function pruneAlerts(container, now = new Date(), limit = 40) {
   return resources.length;
 }
 
-module.exports = { NOTIF_PREFIX, PREFS_PREFIX, diffJobs, eventText, buildEmail, recordAlerts, pruneAlerts, pacificToday, jobDay, TO_RE };
+module.exports = { NOTIF_PREFIX, PREFS_PREFIX, diffJobs, eventText, buildEmail, pushText, recordAlerts, pruneAlerts, pacificToday, jobDay, TO_RE };

@@ -4,6 +4,7 @@ const { fetchSheet, transformSheetToDispatch, resolveColumns } = require('../lib
 const { safeEqual } = require('../lib/secure');
 const { sendMail, listUsers, matchDirectoryUser } = require('../lib/graph');
 const { diffJobs, recordAlerts, pruneAlerts } = require('../lib/jobAlerts');
+const { pushToPerson } = require('../lib/webpush');
 
 const CONTAINER_ID = 'dispatch';
 const STATE_DOC_ID = 'state';
@@ -115,8 +116,9 @@ async function runSync(context, force) {
   // Job alerts (see lib/jobAlerts.js) are best effort: the sync above is already saved.
   try {
     if (events.length) {
-      const r = await recordAlerts(container, events, { sendMail, resolveEmail: makeEmailResolver(sheet), from: ALERT_FROM, log: (m) => context.log(m) });
-      context.log(`Job alerts: ${events.length} changes, ${r.stored} stored, ${r.emailed} emailed${r.suppressed ? ' (suppressed as a bulk edit)' : ''}.`);
+      const log = (m) => context.log(m);
+      const r = await recordAlerts(container, events, { sendMail, resolveEmail: makeEmailResolver(sheet), from: ALERT_FROM, sendPush: (toKey, payload) => pushToPerson(container, toKey, payload, { log }), log });
+      context.log(`Job alerts: ${events.length} changes, ${r.stored} stored, ${r.emailed} emailed, ${r.pushed || 0} pushed${r.suppressed ? ' (suppressed as a bulk edit)' : ''}.`);
     }
     await pruneAlerts(container);
   } catch (e) {

@@ -61,6 +61,47 @@ async function networkFirst(req) {
   }
 }
 
+// Phone notifications for the job alerts (see api/src/lib/webpush.js). The server sends { title, body, url, tag };
+// every push must show something (the browser requires it), and a tap opens or focuses the app at `url`.
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (_) { d = { body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(String(d.title || 'Crew Calendar').slice(0, 100), {
+    body: String(d.body || '').slice(0, 180),
+    tag: String(d.tag || 'jcit-alerts'),
+    renotify: true,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    data: { url: String(d.url || '/') },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  // Only ever open a page of this site, whatever the push said.
+  let target = '/';
+  try {
+    const u = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin);
+    if (u.origin === self.location.origin) target = u.pathname + u.search;
+  } catch (_) { /* keep '/' */ }
+  event.waitUntil((async () => {
+    // Reuse an already-open crew calendar window (not another page of this site, like the help desk): bring it
+    // forward and ask it to show the alerts, rather than reloading it and losing what someone is in the middle of.
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) {
+      let path = '';
+      try { path = new URL(w.url).pathname; } catch (_) { continue; }
+      if (path !== '/' && path !== '/index.html') continue;
+      try {
+        await w.focus();
+        w.postMessage({ type: 'open-alerts' });
+        return;
+      } catch (_) { /* try the next window, or open one */ }
+    }
+    await self.clients.openWindow(target);
+  })());
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
