@@ -94,6 +94,17 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .hdr-gear:hover{background:var(--surface2);color:var(--text)}
 .hdr-feedback{height:34px;border-radius:17px;padding:0 13px 0 11px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text2);cursor:pointer;display:flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:500;transition:background .12s,color .12s;flex:none}
 .nt-btn{position:relative}
+.sw-sec{margin:0 0 14px}
+.sw-sec-hd{font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text3);margin:0 0 4px}
+.sw-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.sw-msg{font-size:12.5px;color:var(--red);margin-top:4px}
+.sw-card{border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px 16px;background:var(--surface);display:grid;gap:5px;margin-bottom:10px}
+.sw-card .sw-ttl{font-weight:600;font-size:15px}
+.sw-card .sw-sub{font-size:13px;color:var(--text2)}
+.sw-warn{font-size:12.5px;color:var(--red)}
+.sw-card input[type=text]{padding:8px 10px;border-radius:8px;font-size:14px;width:100%;box-sizing:border-box}
+.sw-pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--surface2);color:var(--text2);margin-left:6px;vertical-align:middle}
+.sw-note-ta{width:100%;box-sizing:border-box;resize:vertical;font-family:inherit}
 .nt-badge{position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--red);color:#fff;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;box-sizing:border-box;border:2px solid var(--surface)}
 .nt-item{padding:10px 0;border-bottom:1px solid var(--border);display:grid;gap:2px}
 .nt-item:last-child{border-bottom:0}
@@ -6394,7 +6405,8 @@ function mgrSubTabsHtml(){
       <button class="mgr-sub-tab ${mgrMode==='dispatch'?'active':''}" onclick="setMgrMode('dispatch')">Dispatch</button>
       <button class="mgr-sub-tab ${mgrMode==='reports'?'active':''}" onclick="setMgrMode('reports')">Project reports</button>${currentUserIsTester?`
       <button class="mgr-sub-tab ${mgrMode==='tech'?'active':''}" onclick="setMgrMode('tech')">Tech tracking</button>`:''}${currentUserIsEditor?`
-      <button class="mgr-sub-tab ${mgrMode==='feedback'?'active':''}" onclick="setMgrMode('feedback')">Feedback${fbBadgeHtml()}</button>`:''}${currentUserIsAccessAdmin?`
+      <button class="mgr-sub-tab ${mgrMode==='feedback'?'active':''}" onclick="setMgrMode('feedback')">Feedback${fbBadgeHtml()}</button>
+      <button class="mgr-sub-tab ${mgrMode==='swaps'?'active':''}" onclick="setMgrMode('swaps')">Swaps${swBadgeHtml()}</button>`:''}${currentUserIsAccessAdmin?`
       <button class="mgr-sub-tab ${mgrMode==='access'?'active':''}" onclick="setMgrMode('access')">Access</button>`:''}
     </div>`;
 }
@@ -6402,6 +6414,7 @@ function mgrSubTabsHtml(){
 async function renderManager(){
   if(mgrMode==='tech'&&!currentUserIsTester) mgrMode='dispatch'; // Testers-only tab
   if(mgrMode==='feedback'&&!currentUserIsEditor) mgrMode='dispatch'; // Manager view people only
+  if(mgrMode==='swaps'&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='access'&&!currentUserIsAccessAdmin) mgrMode='dispatch'; // Azure editors only
   await ensureAvailabilityLoaded(selectedWeekKey);
   let names=getNames();
@@ -6427,6 +6440,14 @@ async function renderManager(){
     subLbl.textContent='Who has access';
     el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="acc-root"></div><div id="acc-live" class="acc-live" role="status" aria-live="polite"></div>`;
     accShow();
+    return;
+  }
+
+  if(mgrMode==='swaps'){
+    subLbl.textContent='Shift swaps';
+    await JCITDispatch.ensureLoaded();
+    el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="sw-root"></div>`;
+    swmShow();
     return;
   }
 
@@ -7007,6 +7028,48 @@ const JCITDispatch=(function(){
   function fmtMon(d){return d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
   function isTodayISO(iso){return iso===toISO(new Date())}
 
+  // Same-day jobs a person is already on (for the swap picker and the manager's approval card).
+  function sameDayJobs(name,date,exceptId){
+    const k=normNameKey(name);
+    return state.jobs.filter(function(o){ return o.id!==exceptId&&o.date===date&&!o.cancelled&&crewOf(o).some(function(c){ return normNameKey(c.name)===k; }); }).map(function(o){ return {project:o.project,startTime:o.startTime}; });
+  }
+  function iAmOnCrew(j){ const me=normNameKey(currentUserName); return !!me&&crewOf(j).some(function(c){ return normNameKey(c.name)===me; }); }
+  function swapAskModal(m){
+    const j=jobById(m.id); if(!j) return '';
+    const me=normNameKey(currentUserName);
+    const onJob=function(n){ return (j.lead||[]).indexOf(n)>=0||(j.technicians||[]).indexOf(n)>=0; };
+    const RANK={available:0,partial:1,unknown:2,unavailable:3};
+    const color={available:'var(--green-dark)',unavailable:'var(--red)',partial:'var(--text2)',unknown:'var(--text3)'};
+    const rows=state.workers.filter(function(w){ return w.active&&!onJob(w.name)&&normNameKey(w.name)!==me; })
+      .map(function(w){ return {w:w,avail:availabilityFor(w.name,j.date),booked:sameDayJobs(w.name,j.date,j.id)}; })
+      .sort(function(x,y){ return ((RANK[x.avail&&x.avail.status]!=null?RANK[x.avail.status]:2)-(RANK[y.avail&&y.avail.status]!=null?RANK[y.avail.status]:2))||((x.booked.length?1:0)-(y.booked.length?1:0)); })
+      .map(function(r){
+        const a=avatarFor(r.w.name), sel=m.to===r.w.name;
+        return '<div class="dp-assign-row'+(sel?' dp-on':'')+'" style="align-items:flex-start;cursor:pointer" data-dpact="swap-pick" data-name="'+esc(r.w.name)+'" role="radio" aria-checked="'+(sel?'true':'false')+'" tabindex="0">'
+          +'<span class="dp-avatar" style="background:'+a.bg+';color:'+a.fg+'">'+esc(initials(r.w.name))+'</span><div style="flex:1;min-width:0"><span class="dp-assign-name" style="display:block">'+esc(r.w.name)+'</span>'
+          +(r.avail?'<div style="font-size:11px;color:'+color[r.avail.status]+';margin-top:2px">'+esc(r.avail.text)+'</div>':'')
+          +(r.booked.length?'<div class="dp-booked-flag">⚠ Also on: '+r.booked.map(function(o){ return esc(o.project)+(o.startTime?' · '+esc(o.startTime):''); }).join(', ')+'</div>':'')
+          +'</div><span class="dp-tech-btn'+(sel?' dp-on':'')+'" style="pointer-events:none">'+(sel?'Selected':'Pick')+'</span></div>';
+      }).join('');
+    const dis=(!m.to||m.busy||m.done)?' disabled':'';
+    return overlay('Ask someone to cover · '+j.project, // overlay() escapes the title itself
+      '<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Pick who you want to take your place. They get asked to accept, then a manager approves it. <b>Nothing changes on the job until then.</b> People who look free that day are listed first.</div>'
+      +'<div class="dp-assign-list" role="radiogroup" aria-label="Who should cover">'+(rows||'<div style="font-size:13px;color:var(--text3)">No one else is available to ask.</div>')+'</div>'
+      +'<label class="dp-fld">Note (optional)</label><textarea id="sw-note" class="sw-note-ta" rows="2" maxlength="200" placeholder="e.g. dentist appointment">'+esc(m.note||'')+'</textarea>',
+      '<span id="sw-msg" role="status" style="font-size:12px;color:'+(m.done?'var(--green-dark)':'var(--text3)')+';align-self:center">'+esc(m.msg||'')+'</span><div style="display:flex;gap:8px"><button class="btn btn-sm" data-dpact="close">'+(m.done?'Close':'Cancel')+'</button><button class="btn btn-primary btn-sm" data-dpact="swap-send"'+dis+'>Send request</button></div>');
+  }
+  // The picker rows are focusable radios: Enter / Space picks one, like a click.
+  document.addEventListener('keydown',function(ev){
+    if((ev.key==='Enter'||ev.key===' ')&&ev.target&&ev.target.matches&&ev.target.matches('[data-dpact="swap-pick"]')){ ev.preventDefault(); ev.target.click(); }
+  });
+  async function swapSend(){
+    const m=modal; if(!m||m.type!=='swapask'||m.busy||m.done||!m.to) return;
+    const ta=document.getElementById('sw-note'); if(ta) m.note=ta.value;
+    m.busy=true; m.msg='Sending…'; renderModalRoot();
+    try{ await swApi('POST','',{jobId:m.id,toName:m.to,note:m.note}); m.done=true; m.msg='✓ Sent. '+m.to+' will be asked to accept.'; }
+    catch(e){ m.msg=e.message||'Could not send that'; }
+    m.busy=false; if(modal===m) renderModalRoot();
+  }
   function crewOf(job){const seen={},out=[];(job.lead||[]).forEach(n=>{if(!seen[n]){seen[n]=1;out.push({name:n,lead:true})}});(job.technicians||[]).forEach(n=>{if(!seen[n]){seen[n]=1;out.push({name:n,lead:false})}});return out}
   // Parse a start time like "8:00AM", "11:30AM", "1:00PM", "12:00PM" into
   // minutes since midnight for numeric sorting. Values without a real time
@@ -7579,7 +7642,7 @@ const JCITDispatch=(function(){
         : (j.notes?`<div class="dp-wk-job-line" style="color:var(--text3)">${esc(j.notes)}</div>`:'')}
       ${(j.attachments&&j.attachments.length)?`<div class="dp-wk-job-line" style="align-items:flex-start">${attListHtml(j.attachments)}</div>`:''}
       ${(()=>{ const p=planLinksOf(j); return (p&&p.attachments&&p.attachments.length)?`<div class="dp-wk-job-line" style="align-items:flex-start">${attListHtml(p.attachments)} <span style="color:var(--text3);font-size:12px;white-space:nowrap">(from project plan)</span></div>`:''; })()}`,
-      `<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="${esc(reportUrl)}" target="_blank" rel="noopener">📝 Daily report</a><button class="btn btn-sm" data-dpact="planlink" data-id="${j.id}">📋 Project plan</button>${(currentUserIsPlanner&&!isManagerView)?`<button class="btn btn-sm" data-dpact="floormaplink" data-id="${j.id}">🗺️ Floor plan</button>`:''}${(j.address&&!isManagerView&&!isOnlineLocation(j.address))?`<button class="btn btn-sm" onclick="openParkingList(this.getAttribute('data-addr'))" data-addr="${esc(mapQuery(j.address))}">🅿️ Parking</button>`:''}${j.reportReceived?`<button class="btn btn-sm" data-dpact="viewreport" data-id="${j.id}">📄 View report</button>`:''}${isDispatch?`<button class="btn btn-sm" data-dpact="edit" data-id="${j.id}">✏️ Edit job</button><button class="btn btn-sm" data-dpact="assign-open" data-id="${j.id}">Assign crew</button>`:''}${isDispatch?(j.status==='Cancelled'?`<button class="btn btn-sm" data-dpact="cancel-job" data-id="${j.id}" data-status="">↩ Restore job</button>`:`<button class="btn btn-sm dp-btn-cancel" data-dpact="cancel-job" data-id="${j.id}" data-status="Cancelled">🚫 Cancel job</button>`):''}${isDispatch?`<button class="btn btn-sm dp-btn-danger" data-dpact="delete-open" data-id="${j.id}">🗑 Delete job</button>`:''}${isReports?(j.reportReceived?`<button class="btn btn-sm dp-btn-rpt-done" data-dpact="report-received" data-id="${j.id}" data-received="0">✓ Report complete</button>`:`<button class="btn btn-primary btn-sm" data-dpact="report-received" data-id="${j.id}" data-received="1">✓ Mark report complete</button>`):''}</div><button class="btn btn-sm" data-dpact="close">Close</button>`);
+      `<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="${esc(reportUrl)}" target="_blank" rel="noopener">📝 Daily report</a><button class="btn btn-sm" data-dpact="planlink" data-id="${j.id}">📋 Project plan</button>${(currentUserIsPlanner&&!isManagerView)?`<button class="btn btn-sm" data-dpact="floormaplink" data-id="${j.id}">🗺️ Floor plan</button>`:''}${(j.address&&!isManagerView&&!isOnlineLocation(j.address))?`<button class="btn btn-sm" onclick="openParkingList(this.getAttribute('data-addr'))" data-addr="${esc(mapQuery(j.address))}">🅿️ Parking</button>`:''}${j.reportReceived?`<button class="btn btn-sm" data-dpact="viewreport" data-id="${j.id}">📄 View report</button>`:''}${(iAmOnCrew(j)&&!j.cancelled&&String(j.date||'')>=toISO(new Date()))?`<button class="btn btn-sm" data-dpact="swap-ask" data-id="${j.id}">🔄 Ask someone to cover</button>`:''}${isDispatch?`<button class="btn btn-sm" data-dpact="edit" data-id="${j.id}">✏️ Edit job</button><button class="btn btn-sm" data-dpact="assign-open" data-id="${j.id}">Assign crew</button>`:''}${isDispatch?(j.status==='Cancelled'?`<button class="btn btn-sm" data-dpact="cancel-job" data-id="${j.id}" data-status="">↩ Restore job</button>`:`<button class="btn btn-sm dp-btn-cancel" data-dpact="cancel-job" data-id="${j.id}" data-status="Cancelled">🚫 Cancel job</button>`):''}${isDispatch?`<button class="btn btn-sm dp-btn-danger" data-dpact="delete-open" data-id="${j.id}">🗑 Delete job</button>`:''}${isReports?(j.reportReceived?`<button class="btn btn-sm dp-btn-rpt-done" data-dpact="report-received" data-id="${j.id}" data-received="0">✓ Report complete</button>`:`<button class="btn btn-primary btn-sm" data-dpact="report-received" data-id="${j.id}" data-received="1">✓ Mark report complete</button>`):''}</div><button class="btn btn-sm" data-dpact="close">Close</button>`);
   }
   function renderModalRoot(){
     const root=document.getElementById('dp-modal-root'); if(!root) return;
@@ -7589,6 +7652,7 @@ const JCITDispatch=(function(){
     else if(modal.type==='roster') root.innerHTML=rosterModal();
     else if(modal.type==='data') root.innerHTML=dataModal();
     else if(modal.type==='detail') root.innerHTML=detailModal(modal.job);
+    else if(modal.type==='swapask') root.innerHTML=swapAskModal(modal);
     else if(modal.type==='confirmdelete') root.innerHTML=confirmDeleteModal(modal.job);
   }
   function readJobForm(){
@@ -7844,6 +7908,9 @@ const JCITDispatch=(function(){
     if(act==='data'){ modal={type:'data'}; renderModalRoot(); return; }
     if(act==='data-export'){ const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const dl=document.createElement('a'); dl.href=URL.createObjectURL(blob); dl.download='jcit-dispatch-'+toISO(new Date())+'.json'; dl.click(); URL.revokeObjectURL(dl.href); return; }
     if(act==='attachment'){ e.preventDefault(); viewAttachment(el.getAttribute('data-att-id'),el.getAttribute('data-att-name'),el.getAttribute('data-att-mime')); return; }
+    if(act==='swap-ask'){ const j=jobById(el.getAttribute('data-id')); if(j){ modal={type:'swapask',id:j.id,to:'',note:'',msg:'',busy:false,done:false}; renderModalRoot(); } return; }
+    if(act==='swap-pick'){ if(modal&&modal.type==='swapask'&&!modal.busy&&!modal.done){ const ta=document.getElementById('sw-note'); if(ta) modal.note=ta.value; modal.to=el.getAttribute('data-name'); modal.msg=''; renderModalRoot(); } return; }
+    if(act==='swap-send'){ swapSend(); return; }
     if(act==='viewreport'){ e.preventDefault(); const j=jobById(el.getAttribute('data-id')); if(j) viewReport(j); return; }
     if(act==='planlink'){ const j=jobById(el.getAttribute('data-id')); if(j) openJobPlanModal({id:j.id,project:j.project,client:j.client,date:j.date,leadNames:crewOf(j).filter(c=>c.lead).map(c=>c.name)}); return; }
     if(act==='floormaplink'){ const j=jobById(el.getAttribute('data-id')); if(j) openJobFloorMap(j.project,(planLinksOf(j)||{}).maps); return; }
@@ -7944,7 +8011,7 @@ const JCITDispatch=(function(){
     }));
   }
 
-  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName };
+  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch };
 })();
 
 async function renderCrewView(){
@@ -9452,9 +9519,10 @@ function openFeedback(e){
 function fbWhen(iso){ try{ return new Date(iso).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}); }catch(_){ return ''; } }
 function fbBadgeHtml(){ return '<span class="mgr-badge" id="mgr-fb-subbadge"'+(fbOpenCount>0?'':' style="display:none"')+'>'+(fbOpenCount>99?'99+':(fbOpenCount||''))+'</span>'; }
 function fbApplyCount(){
-  const n=fbOpenCount, txt=n>99?'99+':String(n);
   ['tab-mgr-badge','mgr-fb-subbadge'].forEach(function(id){
     const el=document.getElementById(id); if(!el) return;
+    // the top tab also counts swaps waiting for approval; the Feedback sub-tab only its own
+    const n=id==='tab-mgr-badge'?fbOpenCount+(typeof swApprovals==='number'?swApprovals:0):fbOpenCount, txt=n>99?'99+':String(n);
     if(n>0){ el.textContent=txt; el.style.display=''; el.setAttribute('aria-label',n+' new'); } else { el.textContent=''; el.style.display='none'; el.removeAttribute('aria-label'); }
   });
 }
@@ -9492,9 +9560,9 @@ async function ntRefreshCount(){
 }
 function ntStartPolling(){
   if(ntPoll) return;
-  ntRefreshCount();
-  ntPoll=setInterval(function(){ if(!document.hidden) ntRefreshCount(); },180000);
-  document.addEventListener('visibilitychange',function(){ if(!document.hidden) ntRefreshCount(); });
+  ntRefreshCount(); swRefreshApprovals();
+  ntPoll=setInterval(function(){ if(!document.hidden){ ntRefreshCount(); swRefreshApprovals(); } },180000);
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ ntRefreshCount(); swRefreshApprovals(); } });
 }
 function ntWhen(iso){
   const d=new Date(iso); if(isNaN(d)) return '';
@@ -9620,11 +9688,110 @@ function ntOpenFromLink(){
   }catch(_){}
 }
 
+// ── Shift swaps ───────────────────────────────────────────────────────────────
+// A tech on a job asks a colleague to cover it (job popup → "Ask someone to cover"). The colleague accepts or
+// declines from the bell; a manager approves or rejects under Manager view → Swaps, and only then is the crew
+// changed in Smartsheet. Server: api/src/functions/swaps.js. Everyone involved is told at each step.
+let swApprovals=0;
+async function swApi(method,path,payload,silent){
+  const token=await (silent?getApiTokenSilent():getApiToken());
+  const res=await fetch('/api/swaps'+(path||''),{method:method,headers:Object.assign({'X-Jetcity-Authorization':'Bearer '+token},payload?{'Content-Type':'application/json'}:{}),body:payload?JSON.stringify(payload):undefined});
+  let data=null; try{ data=await res.json(); }catch(_){}
+  if(!res.ok){ const er=new Error((data&&data.error)||('Request failed ('+res.status+')')); er.status=res.status; throw er; }
+  return data;
+}
+function swBadgeHtml(){ return '<span class="mgr-badge" id="mgr-sw-subbadge"'+(swApprovals>0?'':' style="display:none"')+'>'+(swApprovals>99?'99+':(swApprovals||''))+'</span>'; }
+function swApplyCount(){
+  const el=document.getElementById('mgr-sw-subbadge');
+  if(el){ if(swApprovals>0){ el.textContent=swApprovals>99?'99+':String(swApprovals); el.style.display=''; } else { el.textContent=''; el.style.display='none'; } }
+  if(typeof fbApplyCount==='function') fbApplyCount(); // the Manager view tab's red number adds swaps waiting for approval
+}
+async function swRefreshApprovals(){
+  if(!currentUserIsEditor) return;
+  try{ const d=await swApi('GET','?summary=1',null,true); if(typeof d.approvals==='number'){ swApprovals=d.approvals; swApplyCount(); } }
+  catch(e){ /* keep the last number; the next check tries again */ }
+}
+const SW_DONE_LABEL={approved:'Approved',declined:'Declined',cancelled:'Cancelled',rejected:'Not approved'};
+function swWhen(i){ return [i.date,i.startTime,i.address].filter(Boolean).join(' · '); }
+// "Swap requests" block at the top of the bell: what needs my answer, what I asked, and what was decided lately.
+function swBellHtml(items,msg){
+  if(!items) return '';
+  const isOpen=function(i){ return i.status==='pending'||i.status==='accepted'; };
+  const open=items.filter(function(i){ return isOpen(i)&&!i.past; });
+  const done=items.filter(function(i){ return !isOpen(i); }).slice(0,4);
+  if(!open.length&&!done.length&&!msg) return '';
+  let h='<div class="sw-sec"><div class="sw-sec-hd">Shift swaps</div>';
+  open.forEach(function(i){
+    if(i.mine==='to'&&i.status==='pending'){
+      h+='<div class="nt-item"><div class="nt-title">'+esc(i.from)+' asked you to cover '+esc(i.project)+'</div><div class="nt-detail">'+esc(swWhen(i))+(i.note?' · “'+esc(i.note)+'”':'')+'</div>'
+        +'<div class="sw-actions"><button class="btn btn-primary btn-sm" data-nt-sw="accept" data-id="'+esc(i.id)+'">Accept</button><button class="btn btn-sm" data-nt-sw="decline" data-id="'+esc(i.id)+'">Decline</button></div></div>';
+    } else if(i.mine==='from'){
+      h+='<div class="nt-item"><div class="nt-title">You asked '+esc(i.to)+' to cover '+esc(i.project)+'</div><div class="nt-detail">'+esc(swWhen(i))+'</div>'
+        +'<div class="nt-detail">'+(i.status==='accepted'?esc(i.to)+' accepted. Waiting for a manager to approve.':'Waiting for '+esc(i.to)+' to answer.')+'</div>'
+        +'<div class="sw-actions"><button class="btn btn-sm" data-nt-sw="cancel" data-id="'+esc(i.id)+'">Cancel request</button></div></div>';
+    } else {
+      h+='<div class="nt-item"><div class="nt-title">'+esc(i.from)+' → '+esc(i.to)+': '+esc(i.project)+'</div><div class="nt-detail">'+(i.status==='accepted'?'Accepted. Waiting for a manager to approve.':'Waiting for an answer.')+'</div></div>';
+    }
+  });
+  done.forEach(function(i){
+    h+='<div class="nt-item"><div class="nt-title">'+esc(SW_DONE_LABEL[i.status]||i.status)+': '+esc(i.project)+'</div><div class="nt-detail">'+esc(i.from)+' → '+esc(i.to)+' · '+esc(swWhen(i))+(i.managerNote?' · “'+esc(i.managerNote)+'”':'')+'</div></div>';
+  });
+  if(msg) h+='<div class="sw-msg" role="alert">'+esc(msg)+'</div>';
+  return h+'</div>';
+}
+
+// Manager view → Swaps (editors only; the server refuses everyone else).
+const swm={items:null,loading:false,err:'',msg:{},busy:null};
+function swmShow(){ swm.msg={}; swmLoad(); }
+async function swmLoad(){
+  swm.loading=true; swmPaint();
+  try{ const d=await swApi('GET','?all=1'); swm.items=d.items||[]; swm.err=''; }
+  catch(e){ swm.err=String(e.message||e).slice(0,140); }
+  swm.loading=false; swmPaint(); swRefreshApprovals();
+}
+function swmCard(i,withActions){
+  let h='<div class="sw-card"><div class="sw-ttl">'+esc(i.project)+'<span class="sw-pill">'+esc(i.status==='accepted'?'Needs approval':(SW_DONE_LABEL[i.status]||'Waiting for '+i.to))+'</span></div>'
+    +'<div class="sw-sub">'+esc(swWhen(i))+'</div>'
+    +'<div class="sw-sub"><b>'+esc(i.from)+'</b> asks <b>'+esc(i.to)+'</b> to cover'+(i.role==='lead'?' as lead':'')+'</div>'
+    +(i.note?'<div class="sw-sub">“'+esc(i.note)+'”</div>':'');
+  const other=(window.JCITDispatch&&JCITDispatch.sameDayJobs)?JCITDispatch.sameDayJobs(i.to,i.date,i.jobId):[];
+  if(other.length&&(i.status==='accepted'||i.status==='pending')) h+='<div class="sw-warn">⚠ '+esc(i.to)+' is also on: '+other.map(function(o){ return esc(o.project)+(o.startTime?' ('+esc(o.startTime)+')':''); }).join(', ')+' that day</div>';
+  if(withActions){
+    h+='<input type="text" id="swm-note-'+esc(i.id)+'" maxlength="200" placeholder="Optional note to both of them" autocomplete="off"/>'
+      +'<div class="sw-actions"><button class="btn btn-primary btn-sm" '+(swm.busy?'disabled ':'')+'onclick="swmAct(\''+esc(i.id)+'\',\'approve\')">'+(swm.busy===i.id?'Working…':'Approve and change the crew')+'</button>'
+      +'<button class="btn btn-sm" '+(swm.busy?'disabled ':'')+'onclick="swmAct(\''+esc(i.id)+'\',\'reject\')">Don\'t approve</button></div>';
+    if(swm.msg[i.id]) h+='<div class="sw-msg" role="alert">'+esc(swm.msg[i.id])+'</div>';
+  }
+  return h+'</div>';
+}
+function swmPaint(){
+  const root=document.getElementById('sw-root'); if(!root||mgrMode!=='swaps') return;
+  if(swm.err){ root.innerHTML='<div class="empty"><p>'+esc(swm.err)+'</p></div>'; return; }
+  if(swm.items===null){ root.innerHTML='<div class="empty"><p>Loading…</p></div>'; return; }
+  const live=swm.items.filter(function(i){ return !i.past; });
+  const needs=live.filter(function(i){ return i.status==='accepted'; });
+  const waiting=live.filter(function(i){ return i.status==='pending'; });
+  const recent=swm.items.filter(function(i){ return i.status!=='accepted'&&i.status!=='pending'; }).slice(0,10);
+  let h='<div class="field-lbl" style="margin-bottom:10px">Nothing changes on a job until you approve. Approving swaps the two people on the crew in Smartsheet and tells both of them.</div>';
+  h+='<div class="sw-sec"><div class="sw-sec-hd">Waiting for your approval</div>'+(needs.length?needs.map(function(i){ return swmCard(i,true); }).join(''):'<div class="nt-empty">Nothing is waiting for you.</div>')+'</div>';
+  if(waiting.length) h+='<div class="sw-sec"><div class="sw-sec-hd">Waiting for the colleague to answer</div>'+waiting.map(function(i){ return swmCard(i,false); }).join('')+'</div>';
+  if(recent.length) h+='<div class="sw-sec"><div class="sw-sec-hd">Recent</div>'+recent.map(function(i){ return swmCard(i,false); }).join('')+'</div>';
+  root.innerHTML=h;
+}
+async function swmAct(id,action){
+  if(swm.busy) return;
+  const inp=document.getElementById('swm-note-'+id), note=inp?inp.value:'';
+  swm.busy=id; swm.msg[id]=''; swmPaint();
+  try{ await swApi('PUT','/'+encodeURIComponent(id),{action:action,note:note}); delete swm.msg[id]; if(window.JCITDispatch&&JCITDispatch.refresh) { try{ JCITDispatch.refresh(); }catch(_){} } }
+  catch(e){ swm.msg[id]=e.message||'Could not do that'; }
+  swm.busy=null; await swmLoad();
+}
+
 function openAlerts(e){
   if(e) e.stopPropagation();
   ['info-menu','settings-menu'].forEach(function(id){ const m=document.getElementById(id); if(m) m.classList.remove('open'); });
   const opener=document.getElementById('nt-btn');
-  const st={items:null,prefs:{emailOff:false},err:'',prefMsg:'',push:null};
+  const st={items:null,prefs:{emailOff:false},err:'',prefMsg:'',push:null,swaps:null,swapMsg:''};
   const ov=document.createElement('div'); ov.className='dp-overlay';
   ov.innerHTML='<div class="dp-modal" style="max-width:520px;outline:none" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="nt-title">'
     +'<div class="dp-modal-hd"><span class="dp-modal-title" id="nt-title">Job alerts</span><button class="dp-close" data-nt="close" aria-label="Close">✕</button></div>'
@@ -9644,7 +9811,7 @@ function openAlerts(e){
   function close(){ ov.remove(); document.removeEventListener('keydown',onKey); if(opener) opener.focus(); }
   document.addEventListener('keydown',onKey);
   function render(){
-    let h='';
+    let h=swBellHtml(st.swaps,st.swapMsg);
     if(st.err) h+='<div class="nt-empty" role="alert">'+esc(st.err)+'</div>';
     else if(st.items===null) h+='<div class="nt-empty" role="status">Loading…</div>';
     else if(!st.items.length) h+='<div class="nt-empty">No alerts yet. You\'ll see one here when you\'re added to a job, or when a job you\'re on moves or is cancelled.</div>';
@@ -9661,8 +9828,18 @@ function openAlerts(e){
       +'<span class="nt-pref" id="nt-pref-msg" role="status">'+esc(st.prefMsg)+'</span></div>'
       +'<button class="btn btn-primary btn-sm" data-nt="close" style="align-self:center;flex:none">Close</button>';
   }
-  ov.addEventListener('click',function(ev){
+  ov.addEventListener('click',async function(ev){
     if(ev.target===ov){ close(); return; }
+    const sw=ev.target.closest('[data-nt-sw]');
+    if(sw){
+      if(sw.disabled) return;
+      sw.disabled=true; st.swapMsg='';
+      try{ await swApi('PUT','/'+encodeURIComponent(sw.getAttribute('data-id')),{action:sw.getAttribute('data-nt-sw')}); }
+      catch(err){ st.swapMsg=err.message||'Could not do that'; }
+      try{ const d=await swApi('GET',''); st.swaps=d.items||[]; }catch(_){}
+      if(document.body.contains(ov)){ render(); ntRefreshCount(); }
+      return;
+    }
     const a=ev.target.closest('[data-nt]'); if(!a) return;
     if(a.getAttribute('data-nt')==='close') close();
   });
@@ -9685,6 +9862,7 @@ function openAlerts(e){
   });
   render(); ov.querySelector('.dp-modal').focus({preventScroll:true});
   pushState().then(function(p){ st.push=p; if(document.body.contains(ov)) render(); }).catch(function(){});
+  swApi('GET','').then(function(d){ st.swaps=d.items||[]; if(document.body.contains(ov)) render(); }).catch(function(){ st.swaps=[]; });
   (async function(){
     try{
       const d=await ntApi('GET','');

@@ -142,7 +142,8 @@ async function recordAlerts(container, events, { sendMail, resolveEmail, from, s
   const at = now.toISOString();
   const byPerson = new Map();
   events.forEach((ev) => {
-    const { title, detail } = eventText(ev);
+    // Alerts that aren't about a change to a job (shift swaps) bring their own text.
+    const { title, detail } = ev.title ? { title: ev.title, detail: ev.detail || '' } : eventText(ev);
     const doc = { id: NOTIF_PREFIX + crypto.randomUUID(), type: 'notif', to: ev.name, toKey: ev.toKey, kind: ev.kind, jobId: ev.jobId, title, detail, at, read: false, emailed: false };
     if (!byPerson.has(ev.toKey)) byPerson.set(ev.toKey, { name: ev.name, docs: [] });
     byPerson.get(ev.toKey).docs.push(doc);
@@ -198,4 +199,4 @@ async function pruneAlerts(container, now = new Date(), limit = 40) {
   return resources.length;
 }
 
-module.exports = { NOTIF_PREFIX, PREFS_PREFIX, diffJobs, eventText, buildEmail, pushText, recordAlerts, pruneAlerts, pacificToday, jobDay, TO_RE };
+module.exports = { NOTIF_PREFIX, PREFS_PREFIX, diffJobs, eventText, buildEmail, pushText, recordAlerts, pruneAlerts, pacificToday, jobDay, dayLabel, isUpcoming, TO_RE };

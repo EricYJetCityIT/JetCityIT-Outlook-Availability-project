@@ -46,7 +46,8 @@ function makeEmailResolver(sheet) {
 // modifiedAt hasn't changed since the last check (unless force is set —
 // used to bypass that cache after a transform-logic change, since the
 // cache only tracks whether the *sheet* changed, not the code).
-async function runSync(context, force) {
+// `muteJobIds`: jobs whose job alerts this run should not send (a shift swap sends its own, clearer ones).
+async function runSync(context, force, { muteJobIds } = {}) {
   const container = getContainer(CONTAINER_ID);
   const syncState = await readSyncState(container);
   let sheet = await fetchSheet();
@@ -97,6 +98,7 @@ async function runSync(context, force) {
       throw e;
     }
   }
+  if (muteJobIds && muteJobIds.length) events = events.filter((e) => !muteJobIds.includes(e.jobId));
   if (!wrote) {
     // Other syncs kept getting in first; they hold newer data than ours. The next scheduled sync catches up.
     context.log('Smartsheet sync: a newer sync kept getting in first, nothing written this time.');
