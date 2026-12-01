@@ -94,6 +94,23 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .hdr-gear:hover{background:var(--surface2);color:var(--text)}
 .hdr-feedback{height:34px;border-radius:17px;padding:0 13px 0 11px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text2);cursor:pointer;display:flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:500;transition:background .12s,color .12s;flex:none}
 .nt-btn{position:relative}
+.jd-box{margin:12px 0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface2);padding:12px 14px;display:grid;gap:10px}
+.jd-hd{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.jd-hd b{font-size:14px}
+.jd-prog{font-size:12px;font-weight:600;color:var(--green-dark);background:var(--green-light);padding:2px 9px;border-radius:10px}
+.jd-step{display:grid;grid-template-columns:22px 1fr;gap:8px;align-items:start}
+.jd-mark{width:20px;height:20px;border-radius:50%;border:2px solid var(--border2);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;margin-top:1px}
+.jd-step.jd-done .jd-mark{background:var(--green);border-color:var(--green)}
+.jd-ttl{font-size:13.5px;font-weight:600}
+.jd-sub{font-size:12.5px;color:var(--text2)}
+.jd-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.jd-row input[type=time]{width:auto;padding:6px 8px;font-size:14px}
+.jd-link{background:none;border:0;padding:0;color:var(--green-dark);font:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer}
+.jd-ta{width:100%;box-sizing:border-box;resize:vertical;font-family:inherit;margin-top:6px}
+.jd-msg{font-size:12.5px;color:var(--red)}
+.jd-log{border-top:1px dashed var(--border2);padding-top:8px;display:grid;gap:6px}
+.jd-log-row{font-size:12.5px;color:var(--text2)}
+.jd-log-row b{color:var(--text)}
 .sw-sec{margin:0 0 14px}
 .sw-sec-hd{font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text3);margin:0 0 4px}
 .sw-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
@@ -1009,6 +1026,7 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 .dp-modal-title{font-size:16px;font-weight:600;color:var(--text)}
 .dp-modal-bd{padding:20px}
 .dp-modal-ft{padding:14px 20px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:8px}
+.dp-modal-ft>.btn{align-self:center;flex:none}
 .dp-close{background:transparent;border:none;font-size:18px;color:var(--text3);cursor:pointer;line-height:1}
 .dp-modal label.dp-fld{display:block;font-size:12px;font-weight:500;color:var(--text2);margin-bottom:5px;margin-top:14px}
 .dp-modal label.dp-fld:first-child{margin-top:0}
@@ -7028,6 +7046,133 @@ const JCITDispatch=(function(){
   function fmtMon(d){return d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
   function isTodayISO(iso){return iso===toISO(new Date())}
 
+  // ── Job-day checklist (in the job popup) ──────────────────────────────────────
+  // Check in / photos / materials / check out / daily report, for a tech on the job; editors also see what the
+  // crew logged. Server: api/src/functions/jobday.js (times are recorded there; no location is ever asked for).
+  let jd={jobId:'',data:null,err:'',busy:'',busyTok:0,msg:'',custom:'',draft:null,seq:0,tok:0,opened:null};
+  const JD_TZ='America/Los_Angeles';
+  function jdFmt(iso){ try{ return new Date(iso).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:JD_TZ}); }catch(_){ return ''; } }
+  function jdSpan(a,b){ const m=Math.max(0,Math.round((Date.parse(b)-Date.parse(a))/60000)); return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m'; }
+  // 'HH:MM' typed by the person -> an ISO time today (yesterday if that would be in the future, for a shift that ran past midnight)
+  function jdAt(hhmm){
+    const m=/^(\d{1,2}):(\d{2})$/.exec(String(hhmm||'')); if(!m) return null;
+    const d=new Date(); d.setHours(+m[1],+m[2],0,0); if(d.getTime()>Date.now()+120000) d.setDate(d.getDate()-1);
+    return d.toISOString();
+  }
+  async function jdApi(method,path,body,isForm){
+    const token=await getApiToken();
+    const res=await fetch('/api/jobday/'+path,{method:method,headers:Object.assign({'X-Jetcity-Authorization':'Bearer '+token},(body&&!isForm)?{'Content-Type':'application/json'}:{}),body:body?(isForm?body:JSON.stringify(body)):undefined});
+    let data=null; try{ data=await res.json(); }catch(_){}
+    if(!res.ok){ const er=new Error((data&&data.error)||('Request failed ('+res.status+')')); er.status=res.status; throw er; }
+    return data;
+  }
+  // Every time the popup is OPENED the record is fetched again (so a second device or a manager's change shows);
+  // a repaint of the same open popup just redraws what is already loaded.
+  function jdOnOpen(j){
+    if(!document.getElementById('jd-box')) return;
+    if(jd.opened!==modal){
+      const same=jd.jobId===j.id;
+      // a request still running for this same job keeps its buttons locked; a different job starts clean
+      jd={jobId:j.id,data:same?jd.data:null,err:'',busy:same?jd.busy:'',busyTok:same?jd.busyTok:0,msg:'',custom:'',draft:null,seq:jd.seq,tok:jd.tok,opened:modal};
+      jdLoad(j.id);
+    }
+    jdPaint();
+  }
+  async function jdLoad(id){
+    const my=++jd.seq;
+    try{ const d=await jdApi('GET',encodeURIComponent(id)); if(my!==jd.seq||jd.jobId!==id) return; jd.data=d; jd.err=''; }
+    catch(e){ if(my!==jd.seq||jd.jobId!==id) return; jd.err=String(e.message||e).slice(0,140); }
+    jdPaint();
+  }
+  function jdPaint(){
+    const box=document.getElementById('jd-box'); if(!box||box.getAttribute('data-job')!==jd.jobId) return;
+    const j=jobById(jd.jobId); if(!j) return;
+    if(jd.err){ box.innerHTML='<div class="jd-msg">'+esc(jd.err)+'</div>'; return; }
+    if(!jd.data){ box.innerHTML='<div class="jd-sub">Loading the job-day checklist…</div>'; return; }
+    const d=jd.data, m=d.mine||{}, can=d.can||{}, busy=!!jd.busy;
+    let h='';
+    if(d.onCrew){
+      const done=[!!m.checkIn,(m.photos||0)>0,!!(m.materials||'').trim(),!!m.checkOut,!!j.reportReceived];
+      const step=function(ok,title,body){ return '<div class="jd-step'+(ok?' jd-done':'')+'"><div class="jd-mark">'+(ok?'✓':'')+'</div><div><div class="jd-ttl">'+title+'</div>'+body+'</div></div>'; };
+      const closed=d.window==='before'?'Opens on the day of the job.':'This job is closed for changes.';
+      const timeRow=function(kind,label){ return jd.custom===kind?'<div class="jd-row"><input type="time" id="jd-time" aria-label="'+label+'"/><button class="btn btn-primary btn-sm" data-dpact="jd-'+kind+'-at"'+(busy?' disabled':'')+'>Save this time</button><button class="jd-link" data-dpact="jd-custom" data-kind="">Cancel</button></div>':''; };
+      h+='<div class="jd-hd"><b>Job day</b><span class="jd-prog">'+done.filter(Boolean).length+' of 5</span></div>';
+      // 1 check in
+      h+=step(done[0],'Check in',m.checkIn
+        ?'<div class="jd-sub">Checked in '+esc(jdFmt(m.checkIn))+(m.checkInAdjusted?' (time you entered)':'')+'</div>'
+        :(can.checkIn?'<div class="jd-row"><button class="btn btn-primary btn-sm" data-dpact="jd-checkin"'+(busy?' disabled':'')+'>'+(jd.busy==='checkin'?'Checking in…':'Check in now')+'</button><button class="jd-link" data-dpact="jd-custom" data-kind="in">Arrived earlier?</button></div>'+timeRow('in','Time you arrived'):'<div class="jd-sub">'+(d.window==='before'?'You can check in on the day of the job.':'Check-in is only open on the day of the job.')+'</div>'));
+      // 2 photos
+      h+=step(done[1],'Photos',(m.photos?'<div class="jd-sub">'+m.photos+' added to the job</div>':'<div class="jd-sub">Before / after photos go on the job for everyone.</div>')
+        +(can.work?'<div class="jd-row"><label class="btn btn-sm" for="jd-photo" style="cursor:pointer">'+(jd.busy==='photos'?'Uploading…':'Add photos')+'</label><input type="file" id="jd-photo" accept="image/*" multiple hidden'+(busy?' disabled':'')+'/></div>':'<div class="jd-sub">'+closed+'</div>'));
+      // 3 materials
+      const draft=jd.draft!=null?jd.draft:(m.materials||'');
+      h+=step(done[2],'Materials used',can.work
+        ?'<textarea id="jd-mat" class="jd-ta" rows="2" maxlength="1000" placeholder="e.g. 4 patch cables, 1 keystone jack">'+esc(draft)+'</textarea><div class="jd-row"><button class="btn btn-sm" data-dpact="jd-mat-save"'+((busy||draft===(m.materials||''))?' disabled':'')+'>'+(jd.busy==='materials'?'Saving…':'Save materials')+'</button></div>'
+        :'<div class="jd-sub">'+(m.materials?esc(m.materials):closed)+'</div>');
+      // 4 check out
+      h+=step(done[3],'Check out',m.checkOut
+        ?'<div class="jd-sub">Checked out '+esc(jdFmt(m.checkOut))+(m.checkOutAdjusted?' (time you entered)':'')+' · '+esc(jdSpan(m.checkIn,m.checkOut))+' on the job</div>'
+        :(!m.checkIn?'<div class="jd-sub">Check in first.</div>':(can.work?'<div class="jd-row"><button class="btn btn-primary btn-sm" data-dpact="jd-checkout"'+(busy?' disabled':'')+'>'+(jd.busy==='checkout'?'Checking out…':'Check out now')+'</button><button class="jd-link" data-dpact="jd-custom" data-kind="out">Left earlier?</button></div>'+timeRow('out','Time you finished'):'<div class="jd-sub">'+closed+'</div>')));
+      // 5 daily report
+      const url=reportFormUrl(j,{start:m.checkIn?jdFmt(m.checkIn):'',finish:m.checkOut?jdFmt(m.checkOut):'',materials:(m.materials||'').replace(/\s+/g,' ')});
+      h+=step(done[4],'Daily report',j.reportReceived
+        ?'<div class="jd-sub">Report received.</div>'
+        :'<div class="jd-sub">'+((m.checkIn||m.materials)?'Opens with your times and materials filled in.':'Opens with the job details filled in.')+'</div><div class="jd-row"><a class="btn btn-primary btn-sm" href="'+esc(url)+'" target="_blank" rel="noopener">📝 Start the daily report</a></div>');
+      if(jd.msg) h+='<div class="jd-msg" role="alert">'+esc(jd.msg)+'</div>';
+    }
+    if(d.others&&d.others.length){
+      h+='<div class="jd-log"><div class="jd-ttl">Crew log</div>'+d.others.map(function(o){
+        return '<div class="jd-log-row"><b>'+esc(o.name)+'</b> · '+(o.checkIn?'in '+esc(jdFmt(o.checkIn)):'not checked in')+(o.checkOut?' · out '+esc(jdFmt(o.checkOut))+' ('+esc(jdSpan(o.checkIn,o.checkOut))+')':'')+(o.photos?' · '+o.photos+' photo'+(o.photos===1?'':'s'):'')+(o.materials?'<br/>'+esc(o.materials):'')+'</div>';
+      }).join('')+'</div>';
+    } else if(!d.onCrew){
+      h+='<div class="jd-sub">Nobody on the crew has logged anything for this job yet.</div>';
+    }
+    box.innerHTML=h;
+  }
+  async function jdDo(payload){
+    if(jd.busy) return;
+    const id=jd.jobId, tok=++jd.tok; jd.busy=payload.action; jd.busyTok=tok; jd.msg=''; jdPaint();
+    try{ const r=await jdApi('POST',encodeURIComponent(id),payload); if(jd.jobId===id){ jd.seq++; /* a slower earlier read must not overwrite this */ jd.data=Object.assign({},jd.data,{mine:r.mine}); jd.custom=''; if(payload.action==='materials') jd.draft=null; } }
+    catch(e){ if(jd.jobId===id) jd.msg=e.message||'Could not do that'; }
+    if(jd.busyTok===tok){ jd.busy=''; jd.busyTok=0; }
+    if(jd.jobId===id) jdPaint();
+  }
+  // Phone photos are several MB each: shrink big ones (longest side 1600 px, JPEG) before sending.
+  async function jdShrink(file){
+    try{
+      if(!/^image\//i.test(file.type||'')||file.size<400*1024||!window.createImageBitmap) return file;
+      const bmp=await createImageBitmap(file);
+      const k=Math.min(1,1600/Math.max(bmp.width,bmp.height)), w=Math.max(1,Math.round(bmp.width*k)), h=Math.max(1,Math.round(bmp.height*k));
+      const c=document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(bmp,0,0,w,h); if(bmp.close) bmp.close();
+      const blob=await new Promise(function(res){ c.toBlob(res,'image/jpeg',0.82); });
+      if(!blob||blob.size>=file.size) return file;
+      return new File([blob],String(file.name||'photo').replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'});
+    }catch(_){ return file; }
+  }
+  // One photo per request (each is saved as it lands, so a stop part-way loses nothing); the job's list refreshes
+  // only after the last one. At most 10 per pick.
+  async function jdUpload(files){
+    if(jd.busy||!files||!files.length) return;
+    const id=jd.jobId, tok=++jd.tok, list=[].slice.call(files,0,10), extra=files.length>list.length;
+    jd.busy='photos'; jd.busyTok=tok; jd.msg=extra?'Only the first 10 photos were added. Pick the rest again.':''; jdPaint();
+    let done=0;
+    try{
+      for(let i=0;i<list.length;i++){
+        if(jd.jobId===id){ jd.msg='Uploading photo '+(i+1)+' of '+list.length+'…'; jdPaint(); }
+        const small=await jdShrink(list[i]);
+        const fd=new FormData(); fd.append('file',small,small.name||'photo.jpg'); if(i<list.length-1) fd.append('refresh','0');
+        const r=await jdApi('POST',encodeURIComponent(id)+'/photos',fd,true);
+        done++; if(jd.jobId===id){ jd.seq++; jd.data=Object.assign({},jd.data,{mine:r.mine}); }
+      }
+      if(jd.jobId===id) jd.msg=extra?'Only the first 10 photos were added. Pick the rest again.':'';
+    }catch(e){ if(jd.jobId===id) jd.msg=(done?'Added '+done+' of '+list.length+', then it stopped: ':'')+(e.message||'Could not add the photos'); }
+    if(jd.busyTok===tok){ jd.busy=''; jd.busyTok=0; }
+    if(jd.jobId===id) jdPaint();
+  }
+  // typing in the materials box is kept across repaints; picking photos starts the upload
+  document.addEventListener('input',function(ev){ if(ev.target&&ev.target.id==='jd-mat'){ jd.draft=ev.target.value; const b=document.querySelector('[data-dpact="jd-mat-save"]'); if(b&&jd.data&&jd.data.mine) b.disabled=!!jd.busy||jd.draft===(jd.data.mine.materials||''); } });
+  document.addEventListener('change',function(ev){ if(ev.target&&ev.target.id==='jd-photo'){ const f=ev.target.files; jdUpload(f).then(function(){ try{ ev.target.value=''; }catch(_){} }); } });
+
   // Same-day jobs a person is already on (for the swap picker and the manager's approval card).
   function sameDayJobs(name,date,exceptId){
     const k=normNameKey(name);
@@ -7436,10 +7581,12 @@ const JCITDispatch=(function(){
   // any prefill value that doesn't match a field option, so odd/blank values are
   // safe. POC is stripped to just the name; the hidden "Job ID" (ss-<rowid>) lets
   // the report-match backend auto-tick "Proj Rpt Rec'd" on the exact row.
-  function reportFormUrl(j){
+  function reportFormUrl(j,extra){
     const isoToMDY=function(s){s=String(s||'');return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(5,7)+'/'+s.slice(8,10)+'/'+s.slice(0,4):'';};
     const pocName=function(s){return String(s||'').replace(/(\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}/g,'').replace(/\([^)]*\)/g,'').replace(/\s{2,}/g,' ').replace(/\s*[;,]\s*$/,'').replace(/^\s*[;,]\s*/,'').trim();};
-    const q=[['Project Name',j.project],['Location',j.address],['Service Date',isoToMDY(j.date)],['Project Start',j.startTime],['Lead',(j.lead&&j.lead[0])||''],['POC',pocName(j.poc)],['Job ID',String(j.id||'')]]
+    // `extra` (from the job-day checklist): the times actually worked and the materials the tech wrote down.
+    const x=extra||{};
+    const q=[['Project Name',j.project],['Location',j.address],['Service Date',isoToMDY(j.date)],['Project Start',x.start||j.startTime],['Project Finish',x.finish||''],['Lead',(j.lead&&j.lead[0])||''],['POC',pocName(j.poc)],['Job ID',String(j.id||'')],['JCIT Provided Parts/Materials Used',x.materials||'']]
       .filter(function(p){return p[1];})
       .map(function(p){return encodeURIComponent(p[0])+'='+encodeURIComponent(p[1]);})
       .join('&');
@@ -7629,6 +7776,7 @@ const JCITDispatch=(function(){
       ${(()=>{ const es=effectiveJobSheet(j); if(!es) return ''; const s=es.sheet;
         return `<div class="dp-wk-job-line">📊 ${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name||'Smartsheet')} ↗</a>`:esc(s.name||'Smartsheet')}${es.fromPlan?' <span style="color:var(--text3);font-size:12px">(from project plan)</span>':''}</div>`; })()}
       <div class="dp-wk-job-line">👥 ${crewLine}</div>
+      ${(!j.cancelled&&(iAmOnCrew(j)||currentUserIsEditor))?`<div id="jd-box" class="jd-box" data-job="${j.id}"></div>`:''}
       ${j.poc?`<div class="dp-wk-job-line">☎ ${phoneLink(j.poc)}</div>`:''}
       ${isManagerView
         ? `<div class="dp-notes-edit-wrap">
@@ -7651,7 +7799,7 @@ const JCITDispatch=(function(){
     else if(modal.type==='assign') root.innerHTML=assignModal(modal.id);
     else if(modal.type==='roster') root.innerHTML=rosterModal();
     else if(modal.type==='data') root.innerHTML=dataModal();
-    else if(modal.type==='detail') root.innerHTML=detailModal(modal.job);
+    else if(modal.type==='detail'){ root.innerHTML=detailModal(modal.job); jdOnOpen(modal.job); }
     else if(modal.type==='swapask') root.innerHTML=swapAskModal(modal);
     else if(modal.type==='confirmdelete') root.innerHTML=confirmDeleteModal(modal.job);
   }
@@ -7908,6 +8056,11 @@ const JCITDispatch=(function(){
     if(act==='data'){ modal={type:'data'}; renderModalRoot(); return; }
     if(act==='data-export'){ const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const dl=document.createElement('a'); dl.href=URL.createObjectURL(blob); dl.download='jcit-dispatch-'+toISO(new Date())+'.json'; dl.click(); URL.revokeObjectURL(dl.href); return; }
     if(act==='attachment'){ e.preventDefault(); viewAttachment(el.getAttribute('data-att-id'),el.getAttribute('data-att-name'),el.getAttribute('data-att-mime')); return; }
+    if(act==='jd-checkin'){ jdDo({action:'checkin'}); return; }
+    if(act==='jd-checkout'){ jdDo({action:'checkout'}); return; }
+    if(act==='jd-in-at'||act==='jd-out-at'){ const iso=jdAt((document.getElementById('jd-time')||{}).value); if(!iso){ jd.msg='Pick a time first'; jdPaint(); return; } jdDo({action:act==='jd-in-at'?'checkin':'checkout',at:iso}); return; }
+    if(act==='jd-custom'){ jd.custom=el.getAttribute('data-kind')||''; jd.msg=''; jdPaint(); return; }
+    if(act==='jd-mat-save'){ const ta=document.getElementById('jd-mat'); jdDo({action:'materials',text:ta?ta.value:(jd.draft||'')}); return; }
     if(act==='swap-ask'){ const j=jobById(el.getAttribute('data-id')); if(j){ modal={type:'swapask',id:j.id,to:'',note:'',msg:'',busy:false,done:false}; renderModalRoot(); } return; }
     if(act==='swap-pick'){ if(modal&&modal.type==='swapask'&&!modal.busy&&!modal.done){ const ta=document.getElementById('sw-note'); if(ta) modal.note=ta.value; modal.to=el.getAttribute('data-name'); modal.msg=''; renderModalRoot(); } return; }
     if(act==='swap-send'){ swapSend(); return; }
