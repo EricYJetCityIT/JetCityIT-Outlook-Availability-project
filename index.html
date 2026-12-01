@@ -102,6 +102,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .nt-detail{font-size:13px;color:var(--text2)}
 .nt-time{font-size:11.5px;color:var(--text3)}
 .nt-pref{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text2)}
+/* the pop-ups' blanket `.dp-modal input` rule makes every input full width; checkboxes need their own size */
+.nt-pref input[type=checkbox]{width:16px;height:16px;padding:0;margin:0;flex:none;border-radius:4px;accent-color:var(--green);cursor:pointer}
 .nt-empty{padding:18px 4px;text-align:center;color:var(--text3);font-size:14px}
 .hdr-feedback:hover{background:var(--surface2);color:var(--text)}
 .hdr-feedback:focus-visible,.hdr-gear:focus-visible{outline:2px solid var(--green);outline-offset:2px}
@@ -9657,7 +9659,7 @@ function openAlerts(e){
       +(pu&&pu.supported?'<label class="nt-pref"><input type="checkbox" id="nt-push" '+(pu.on?'checked':'')+(pu.perm==='denied'?' disabled':'')+'/> Notify this phone</label>'
         +(pu.perm==='denied'?'<span class="nt-time">Blocked in this phone\'s settings. Allow notifications for this app there to use this.</span>':''):'')
       +'<span class="nt-pref" id="nt-pref-msg" role="status">'+esc(st.prefMsg)+'</span></div>'
-      +'<button class="btn btn-primary btn-sm" data-nt="close">Close</button>';
+      +'<button class="btn btn-primary btn-sm" data-nt="close" style="align-self:center;flex:none">Close</button>';
   }
   ov.addEventListener('click',function(ev){
     if(ev.target===ov){ close(); return; }
