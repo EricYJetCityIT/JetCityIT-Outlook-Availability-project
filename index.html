@@ -7235,7 +7235,9 @@ const JCITDispatch=(function(){
     const d=jd.data, m=d.mine||{}, can=d.can||{}, busy=!!jd.busy;
     let h='';
     if(d.onCrew){
-      const done=[!!m.checkIn,(m.photos||0)>0,!!(m.materials||'').trim(),!!m.checkOut,!!j.reportReceived];
+      const done=[!!m.checkIn,(m.photos||0)>0||!!m.photosSkipped,!!(m.materials||'').trim()||!!m.materialsSkipped,!!m.checkOut,!!j.reportReceived];
+      // "not needed" / undo, for the two steps that are not always part of a job
+      const skipLink=function(item,txt,on){ return '<button class="jd-link" data-dpact="jd-skip" data-item="'+item+'" data-on="'+(on?'1':'0')+'"'+(busy?' disabled':'')+'>'+txt+'</button>'; };
       const step=function(ok,title,body){ return '<div class="jd-step'+(ok?' jd-done':'')+'"><div class="jd-mark">'+(ok?'✓':'')+'</div><div><div class="jd-ttl">'+title+'</div>'+body+'</div></div>'; };
       const closed=d.window==='before'?'Opens on the day of the job.':'This job is closed for changes.';
       const timeRow=function(kind,label){ return jd.custom===kind?'<div class="jd-row"><input type="time" id="jd-time" aria-label="'+label+'"/><button class="btn btn-primary btn-sm" data-dpact="jd-'+kind+'-at"'+(busy?' disabled':'')+'>Save this time</button><button class="jd-link" data-dpact="jd-custom" data-kind="">Cancel</button></div>':''; };
@@ -7245,12 +7247,14 @@ const JCITDispatch=(function(){
         ?'<div class="jd-sub">Checked in '+esc(jdFmt(m.checkIn))+(m.checkInAdjusted?' (time you entered)':'')+'</div>'
         :(can.checkIn?'<div class="jd-row"><button class="btn btn-primary btn-sm" data-dpact="jd-checkin"'+(busy?' disabled':'')+'>'+(jd.busy==='checkin'?'Checking in…':'Check in now')+'</button><button class="jd-link" data-dpact="jd-custom" data-kind="in">Arrived earlier?</button></div>'+timeRow('in','Time you arrived'):'<div class="jd-sub">'+(d.window==='before'?'You can check in on the day of the job.':'Check-in is only open on the day of the job.')+'</div>'));
       // 2 photos
-      h+=step(done[1],'Photos',(m.photos?'<div class="jd-sub">'+m.photos+' added to the job</div>':'<div class="jd-sub">Before / after photos go on the job for everyone.</div>')
-        +(can.work?'<div class="jd-row"><label class="btn btn-sm" for="jd-photo" style="cursor:pointer">'+(jd.busy==='photos'?'Uploading…':'Add photos')+'</label><input type="file" id="jd-photo" accept="image/*" multiple hidden'+(busy?' disabled':'')+'/></div>':'<div class="jd-sub">'+closed+'</div>'));
+      h+=step(done[1],'Photos',(m.photos?'<div class="jd-sub">'+m.photos+' added to the job</div>':(m.photosSkipped?'<div class="jd-sub">Skipped: no photos needed.</div>':'<div class="jd-sub">Before / after photos go on the job for everyone.</div>'))
+        +(can.work?'<div class="jd-row">'+(m.photosSkipped&&!m.photos?skipLink('photos','Undo',false):'<label class="btn btn-sm" for="jd-photo" style="cursor:pointer">'+(jd.busy==='photos'?'Uploading…':'Add photos')+'</label><input type="file" id="jd-photo" accept="image/*" multiple hidden'+(busy?' disabled':'')+'/>'+(m.photos?'':skipLink('photos','No photos needed',true)))+'</div>':'<div class="jd-sub">'+closed+'</div>'));
       // 3 materials
       const draft=jd.draft!=null?jd.draft:(m.materials||'');
-      h+=step(done[2],'Materials used',can.work
-        ?'<textarea id="jd-mat" class="jd-ta" rows="2" maxlength="1000" placeholder="e.g. 4 patch cables, 1 keystone jack">'+esc(draft)+'</textarea><div class="jd-row"><button class="btn btn-sm" data-dpact="jd-mat-save"'+((busy||draft===(m.materials||''))?' disabled':'')+'>'+(jd.busy==='materials'?'Saving…':'Save materials')+'</button></div>'
+      h+=step(done[2],'Materials used',m.materialsSkipped&&!(m.materials||'').trim()
+        ?'<div class="jd-sub">Skipped: no materials used.</div>'+(can.work?'<div class="jd-row">'+skipLink('materials','Undo',false)+'</div>':'')
+        :can.work
+        ?'<textarea id="jd-mat" class="jd-ta" rows="2" maxlength="1000" placeholder="e.g. 4 patch cables, 1 keystone jack">'+esc(draft)+'</textarea><div class="jd-row"><button class="btn btn-sm" data-dpact="jd-mat-save"'+((busy||draft===(m.materials||''))?' disabled':'')+'>'+(jd.busy==='materials'?'Saving…':'Save materials')+'</button>'+((m.materials||'').trim()?'':skipLink('materials','No materials used',true))+'</div>'
         :'<div class="jd-sub">'+(m.materials?esc(m.materials):closed)+'</div>');
       // 4 check out
       h+=step(done[3],'Check out',m.checkOut
@@ -8324,6 +8328,7 @@ const JCITDispatch=(function(){
     if(act==='data'){ modal={type:'data'}; renderModalRoot(); return; }
     if(act==='data-export'){ const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const dl=document.createElement('a'); dl.href=URL.createObjectURL(blob); dl.download='jcit-dispatch-'+toISO(new Date())+'.json'; dl.click(); URL.revokeObjectURL(dl.href); return; }
     if(act==='attachment'){ e.preventDefault(); viewAttachment(el.getAttribute('data-att-id'),el.getAttribute('data-att-name'),el.getAttribute('data-att-mime')); return; }
+    if(act==='jd-skip'){ jdDo({action:'skip',item:el.getAttribute('data-item'),skipped:el.getAttribute('data-on')==='1'}); return; }
     if(act==='jd-checkin'){ jdDo({action:'checkin'}); return; }
     if(act==='jd-checkout'){ jdDo({action:'checkout'}); return; }
     if(act==='jd-in-at'||act==='jd-out-at'){ const iso=jdAt((document.getElementById('jd-time')||{}).value); if(!iso){ jd.msg='Pick a time first'; jdPaint(); return; } jdDo({action:act==='jd-in-at'?'checkin':'checkout',at:iso}); return; }
@@ -10364,6 +10369,7 @@ function coPaint(){
       const btn=function(txt,on){ return ' <button class="co-skip" data-id="'+esc(j.id)+'" data-check="'+key+'" data-on="'+(on?'1':'0')+'"'+(bz?' disabled':'')+' onclick="coSkip(this.getAttribute(\'data-id\'),this.getAttribute(\'data-check\'),this.getAttribute(\'data-on\')===\'1\')" aria-label="'+esc((on?'Skip ':'Undo skip: ')+label)+'">'+txt+'</button>'; };
       if(ok) return '<span class="co-chk ok">✓ '+label+'</span>';
       if(skipped) return '<span class="co-chk sk">— '+label+' skipped'+btn('Undo',false)+'</span>';
+      if((j.crewSkipped||{})[key]) return '<span class="co-chk sk">— '+label+' not needed (crew)</span>';
       return '<span class="co-chk '+(soft?'':'no')+'">'+(soft?'':'✗ ')+label+btn('Skip',true)+'</span>';
     };
     const crew=j.crew.map(function(x){ return esc(x.name)+(x.checkOut?' ✓':(x.checkIn?' (in)':'')); }).join(', ');

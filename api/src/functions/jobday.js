@@ -71,7 +71,7 @@ const myNameOn = (job, myKey) => (myKey ? crewNames(job).find((n) => normNameKey
 const recId = (jobId, toKey) => `${PREFIX}${jobId}:${toKey}`;
 const pub = (d) => d && ({
   name: d.name, checkIn: d.checkIn || null, checkInAdjusted: !!d.checkInAdjusted, checkOut: d.checkOut || null, checkOutAdjusted: !!d.checkOutAdjusted,
-  materials: d.materials || '', photos: (d.photos || []).length, updatedAt: d.updatedAt,
+  materials: d.materials || '', photos: (d.photos || []).length, photosSkipped: !!d.photosSkipped, materialsSkipped: !!d.materialsSkipped, updatedAt: d.updatedAt,
 });
 
 async function readRec(container, id) {
@@ -125,7 +125,9 @@ app.http('jobday', {
       if (request.method === 'GET') {
         if (!me && !user.isEditor) throw bad(403, 'This is for the people on the job');
         const rec = me ? await readRec(container, recId(job.id, myKey)) : null;
-        const mine = me ? pub(isStale(rec, job) ? null : rec) : null;
+        // "Not needed" marks were made for one date of the job; after a reschedule they no longer show or count.
+        const liveRec = isStale(rec, job) ? null : rec;
+        const mine = me ? pub(liveRec && liveRec.date !== job.date ? { ...liveRec, photosSkipped: false, materialsSkipped: false } : liveRec) : null;
         const body = { job: { id: job.id, project: job.project, date: job.date }, window: win.phase, can: win.can, mine, onCrew: !!me };
         if (user.isEditor) {
           const rows = await container.items
@@ -146,6 +148,7 @@ app.http('jobday', {
       const live = stale ? null : cur;            // the record the actions below build on
       const next = live ? { ...live } : fresh(job, me, myKey);
       delete next._rid; delete next._self; delete next._attachments; delete next._ts; delete next._etag;
+      if (live && live.date !== job.date) { next.photosSkipped = false; next.materialsSkipped = false; } // made for the old date
       next.date = job.date; next.project = job.project;
 
       if (action === 'checkin') {
@@ -189,8 +192,18 @@ app.http('jobday', {
         if (!win.can.work) throw bad(409, win.phase === 'before' ? 'This opens on the day of the job' : 'This job is closed for changes');
         if (typeof body.text !== 'string') throw bad(400, 'Send the materials as text');
         next.materials = clean(body.text, MAX_MATERIALS);
+        if (next.materials) next.materialsSkipped = false; // they did use some after all
         const saved = await writeRec(container, cur, next);
         audit(context, user, 'jobday.materials', { jobId: job.id, chars: next.materials.length });
+        return { jsonBody: { ok: true, mine: pub(saved) } };
+      }
+      if (action === 'skip') {
+        // "No photos were needed" / "We didn't use any materials": the step is marked as not needed instead of left open.
+        if (!win.can.work) throw bad(409, win.phase === 'before' ? 'This opens on the day of the job' : 'This job is closed for changes');
+        if (!['photos', 'materials'].includes(body.item) || typeof body.skipped !== 'boolean') throw bad(400, 'Say which step to skip');
+        next[`${body.item}Skipped`] = body.skipped;
+        const saved = await writeRec(container, cur, next);
+        audit(context, user, 'jobday.skip', { jobId: job.id, item: body.item, skipped: body.skipped });
         return { jsonBody: { ok: true, mine: pub(saved) } };
       }
       throw bad(400, 'Unknown action');
@@ -258,6 +271,7 @@ app.http('jobdayPhotos', {
           delete base._rid; delete base._self; delete base._attachments; delete base._ts; delete base._etag;
           base.date = job.date; base.project = job.project;
           base.photos = [...(base.photos || []), ...added].slice(-PHOTOS_PER_JOB);
+          base.photosSkipped = false; // photos were added after all
           try { saved = await writeRec(container, cur, base); }
           catch (e) { if (!(e instanceof JobDayError) || attempt === 2) throw e; } // lost a race with another save: read again and retry
         }
