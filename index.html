@@ -200,6 +200,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .co-chk{font-size:12px;border-radius:12px;padding:2px 9px;background:var(--surface2);color:var(--text3)}
 .co-chk.ok{background:var(--green-light);color:var(--green-dark)}
 .co-chk.no{background:var(--warn-bg);color:var(--warn);font-weight:600}
+.co-chk.sk{background:var(--surface2);color:var(--text3);text-decoration:none}
+.co-skip{background:none;border:0;padding:0 0 0 4px;font:inherit;font-size:11.5px;color:var(--green-dark);text-decoration:underline;cursor:pointer}
+.co-skip:disabled{opacity:.5;cursor:default}
 .co-missing{font-size:12.5px;color:var(--warn);margin-top:3px}
 .co-act{display:flex;gap:6px;flex-wrap:wrap}
 .co-done .co-job{color:var(--text2)}
@@ -10306,8 +10309,8 @@ function mwPaint(){
 // ── Manager view → Closeout (editors only): recent jobs and what is still open on each ─────────────────────
 // Needed before a job counts as finished: everyone checked in and out, the daily report, Smartsheet Status = Complete.
 // Photos and materials are shown as a nudge only. Server: api/src/lib/closeout.js.
-const co={data:null,loading:false,err:'',days:14,openOnly:true,seq:0,busy:{},msg:''};
-function coShow(){ co.msg=''; coLoad(); }
+const co={data:null,loading:false,err:'',days:14,openOnly:true,seq:0,busy:{},msg:'',keep:{}};
+function coShow(){ co.msg=''; co.keep={}; coLoad(); }
 async function coLoad(){
   const my=++co.seq; co.loading=true; co.err=''; coPaint();
   try{ const d=await mgApi('/api/closeout?days='+co.days); if(my!==co.seq) return; co.data=d; }
@@ -10315,6 +10318,22 @@ async function coLoad(){
   co.loading=false; coPaint();
 }
 function coSet(k,v){ co[k]=v; if(k==='days') coLoad(); else coPaint(); }
+// Skip (or bring back) one check on one job: "no photos were needed", "no materials were used".
+async function coSkip(id,check,skipped){
+  const key=id+':'+check;
+  if(co.busy[key]) return;
+  co.busy[key]=1; co.msg=''; co.keep[id]=1; coPaint(); // keep: a job that closes out because of this stays listed, so the Skip can be undone
+  try{
+    await mgSend('PUT','/api/closeout/'+encodeURIComponent(id),{check:check,skipped:!!skipped});
+    // show the new state at once instead of the old one for a round trip
+    const row=co.data&&co.data.jobs.find(function(x){ return x.id===id; });
+    if(row){ row.skipped=row.skipped||{}; row.ok=row.ok||{}; row.skipped[check]=!!skipped; row.ok[check]=!!(row.checks[check]||skipped); }
+  }catch(e){ co.msg='Could not change that check: '+String(e.message||e).slice(0,120); }
+  delete co.busy[key];
+  await coLoad();
+  // the list was rebuilt; put keyboard focus back on the same control
+  const again=document.querySelector('#co-root .co-skip[data-id="'+id+'"][data-check="'+check+'"]'); if(again) again.focus();
+}
 async function coAct(id,kind){
   if(co.busy[id]) return;
   co.busy[id]=kind; co.msg=''; coPaint();
@@ -10335,18 +10354,25 @@ function coPaint(){
     +'<label>Look back <select onchange="coSet(\'days\',parseInt(this.value,10))" style="width:auto">'+[7,14,30].map(function(n){ return '<option value="'+n+'"'+(n===co.days?' selected':'')+'>'+n+' days</option>'; }).join('')+'</select></label>'+(co.loading?'<span>Refreshing…</span>':'')+'</div>';
   if(co.msg) h+='<div class="wl-note" role="alert" style="color:var(--red)">'+esc(co.msg)+'</div>';
   h+=errHtml;
-  const rows=d.jobs.filter(function(j){ return !co.openOnly||!j.done; });
+  const rows=d.jobs.filter(function(j){ return !co.openOnly||!j.done||co.keep[j.id]; });
   if(!rows.length) h+='<div class="empty"><p>'+(co.openOnly?'Nothing open. Every recent job is closed out.':'No jobs in this period.')+'</p></div>';
   rows.forEach(function(j){
-    const c=j.checks, busy=!!co.busy[j.id];
-    const chip=function(ok,label,soft){ return '<span class="co-chk '+(ok?'ok':(soft?'':'no'))+'">'+(ok?'✓ ':(soft?'':'✗ '))+label+'</span>'; };
+    const c=j.checks, sk=j.skipped||{}, busy=!!co.busy[j.id];
+    // one chip per check: done (✓), skipped on purpose (— with Undo), or open (✗ / plain) with a Skip link
+    const chip=function(key,label,soft){
+      const ok=!!c[key], skipped=!!sk[key], bz=!!co.busy[j.id+':'+key];
+      const btn=function(txt,on){ return ' <button class="co-skip" data-id="'+esc(j.id)+'" data-check="'+key+'" data-on="'+(on?'1':'0')+'"'+(bz?' disabled':'')+' onclick="coSkip(this.getAttribute(\'data-id\'),this.getAttribute(\'data-check\'),this.getAttribute(\'data-on\')===\'1\')" aria-label="'+esc((on?'Skip ':'Undo skip: ')+label)+'">'+txt+'</button>'; };
+      if(ok) return '<span class="co-chk ok">✓ '+label+'</span>';
+      if(skipped) return '<span class="co-chk sk">— '+label+' skipped'+btn('Undo',false)+'</span>';
+      return '<span class="co-chk '+(soft?'':'no')+'">'+(soft?'':'✗ ')+label+btn('Skip',true)+'</span>';
+    };
     const crew=j.crew.map(function(x){ return esc(x.name)+(x.checkOut?' ✓':(x.checkIn?' (in)':'')); }).join(', ');
     h+='<div class="co-row'+(j.done?' co-done':'')+'"><div><button class="co-job" data-id="'+esc(j.id)+'" onclick="wlOpenJob(this.getAttribute(\'data-id\'))">'+esc(j.project||'(no name)')+'</button>'
       +'<div class="co-sub">'+esc(j.dayLabel)+(j.startTime?' · '+esc(j.startTime):'')+(crew?' · '+crew:' · no crew')+'</div></div>'
-      +'<div><div class="co-checks">'+chip(c.times,'Times')+chip(c.report,'Report')+chip(c.status,'Complete')+chip(c.photos,'Photos',true)+chip(c.materials,'Materials',true)+'</div>'
+      +'<div><div class="co-checks">'+chip('times','Times')+chip('report','Report')+chip('status','Complete')+chip('photos','Photos',true)+chip('materials','Materials',true)+'</div>'
       +(j.missing.length?'<div class="co-missing">'+esc(j.missing.join(' · '))+'</div>':'')+'</div>'
-      +'<div class="co-act">'+(!c.report?'<button class="btn btn-sm" data-id="'+esc(j.id)+'" onclick="coAct(this.getAttribute(\'data-id\'),\'report\')"'+(busy?' disabled':'')+'>Report received</button>':'')
-      +(!c.status?'<button class="btn btn-sm btn-primary" data-id="'+esc(j.id)+'" onclick="coAct(this.getAttribute(\'data-id\'),\'complete\')"'+(busy?' disabled':'')+'>Mark complete</button>':'')+'</div></div>';
+      +'<div class="co-act">'+(!c.report&&!sk.report?'<button class="btn btn-sm" data-id="'+esc(j.id)+'" onclick="coAct(this.getAttribute(\'data-id\'),\'report\')"'+(busy?' disabled':'')+'>Report received</button>':'')
+      +(!c.status&&!sk.status?'<button class="btn btn-sm btn-primary" data-id="'+esc(j.id)+'" onclick="coAct(this.getAttribute(\'data-id\'),\'complete\')"'+(busy?' disabled':'')+'>Mark complete</button>':'')+'</div></div>';
   });
   root.innerHTML=h;
 }
@@ -10458,6 +10484,13 @@ function openHelp(ev){
 async function mgApi(path){
   const token=await getApiToken();
   const res=await fetch(path,{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+  let data=null; try{ data=await res.json(); }catch(_){}
+  if(!res.ok) throw new Error((data&&data.error)||('Request failed ('+res.status+')'));
+  return data;
+}
+async function mgSend(method,path,body){
+  const token=await getApiToken();
+  const res=await fetch(path,{method:method,headers:Object.assign({'X-Jetcity-Authorization':'Bearer '+token},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});
   let data=null; try{ data=await res.json(); }catch(_){}
   if(!res.ok) throw new Error((data&&data.error)||('Request failed ('+res.status+')'));
   return data;
