@@ -65,8 +65,15 @@ app.http('jobsheetSearch', {
     try {
       const user = await requireUser(request);
       requireTesterOrPlanner(user); // Floor Plans (Project Planners) reads/writes through this too
-      const q = (new URL(request.url).searchParams.get('q') || '').trim();
-      if (!q) return { jsonBody: { results: [] } };
+      const params = new URL(request.url).searchParams;
+      const q = (params.get('q') || '').trim();
+      if (!q) return { jsonBody: { results: [], rows: [] } };
+      // `cells=1` (the site's Search box) also returns rows whose cells match, such as a desk number. That reads
+      // inside other people's sheets, so it is for Testers only; Planners still get the sheet names.
+      if (params.get('cells') === '1' && user.isTester) {
+        const { sheets, rows } = await ss.searchSmartsheet(q);
+        return { jsonBody: { results: sheets, rows } };
+      }
       const results = await ss.searchSheets(q);
       return { jsonBody: { results } };
     } catch (e) {

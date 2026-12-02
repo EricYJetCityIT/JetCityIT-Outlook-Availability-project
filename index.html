@@ -38,6 +38,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   --unavail-bg:#FEE2E2;
   --unavail-border:#FCA5A5;
   --unavail-text:#B91C1C;
+  --warn:#9A5B00;
+  --warn-bg:#FFF1D6;
   --holiday-text:#C4320A;
   --radius:12px;
   --radius-sm:8px;
@@ -65,6 +67,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   --unavail-bg:#3A1E1E;
   --unavail-border:#6E3838;
   --unavail-text:#F0A5A0;
+  --warn:#F2B44F;
+  --warn-bg:#3A2C10;
   --holiday-text:#F0A868;
   --shadow:0 1px 3px rgba(0,0,0,.45),0 4px 16px rgba(0,0,0,.35);
   --shadow-sm:0 1px 2px rgba(0,0,0,.3);
@@ -94,6 +98,67 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .hdr-gear:hover{background:var(--surface2);color:var(--text)}
 .hdr-feedback{height:34px;border-radius:17px;padding:0 13px 0 11px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text2);cursor:pointer;display:flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:500;transition:background .12s,color .12s;flex:none}
 .nt-btn{position:relative}
+.sr-ov{align-items:flex-start;padding-top:8vh}
+.sr-modal{max-width:640px;width:94vw;max-height:78vh;display:flex;flex-direction:column;outline:none}
+.sr-head{padding:12px 14px;border-bottom:1px solid var(--border)}
+.dp-modal .sr-head input{font-size:16px;padding:11px 13px;width:100%;box-sizing:border-box}
+.sr-body{overflow-y:auto;padding:6px 6px 10px;flex:1;min-height:90px}
+.sr-grp{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text3);padding:10px 10px 4px}
+.sr-item{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:8px 10px;font:inherit;color:var(--text);cursor:pointer}
+.sr-item:hover,.sr-item.sr-sel{background:var(--surface2)}
+.sr-item.sr-sel{outline:2px solid var(--green);outline-offset:-2px}
+.sr-t{font-size:14px;font-weight:600}
+.sr-s{font-size:12.5px;color:var(--text2);margin-top:1px}
+.sr-links{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;font-size:12.5px}
+.sr-links a{color:var(--green-dark)}
+.sr-empty{padding:22px 12px;text-align:center;color:var(--text3);font-size:14px}
+.sr-foot{padding:8px 14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text3)}
+.wl-pills{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.wl-pill{font-size:12.5px;padding:4px 11px;border-radius:14px;background:var(--surface2);color:var(--text2)}
+.wl-pill b{color:var(--text)}
+.wl-pill.wl-bad{background:var(--unavail-bg);color:var(--unavail-text)}
+.wl-pill.wl-amber{background:var(--warn-bg);color:var(--warn)}
+.wl-tools{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:13px;color:var(--text2)}
+.wl-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
+.wl-table{width:100%;border-collapse:collapse;font-size:13px;min-width:760px}
+.wl-table th{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text3);padding:8px 8px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap}
+.wl-table th:first-child,.wl-table td:first-child{text-align:left;padding-left:14px}
+.wl-table td{padding:7px 8px;text-align:center;border-bottom:1px solid var(--border);vertical-align:middle}
+.wl-name{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--text);cursor:pointer;text-align:left}
+.wl-name:hover{text-decoration:underline}
+.wl-cell{display:inline-block;min-width:36px;padding:3px 6px;border-radius:6px;font-variant-numeric:tabular-nums}
+.wl-cell.wl-warn{background:var(--warn-bg);color:var(--warn);font-weight:600}
+.wl-cell.wl-hi{background:var(--unavail-bg);color:var(--unavail-text);font-weight:700}
+.wl-zero{color:var(--text3)}
+.wl-mark{font-size:10px;margin-left:2px;vertical-align:super}
+.wl-flags{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-start;text-align:left}
+.wl-flag{font-size:11.5px;padding:2px 8px;border-radius:10px;background:var(--surface2);color:var(--text2);white-space:nowrap}
+.wl-flag.wl-warn{background:var(--warn-bg);color:var(--warn)}
+.wl-flag.wl-hi{background:var(--unavail-bg);color:var(--unavail-text)}
+.wl-det td{background:var(--surface2);text-align:left;padding:10px 14px}
+.wl-det-day{margin:0 0 8px;font-size:12.5px}
+.wl-det-day b{display:inline-block;min-width:70px}
+.wl-job{background:none;border:0;padding:0;font:inherit;font-size:12.5px;color:var(--green-dark);text-decoration:underline;cursor:pointer}
+.wl-note{font-size:12px;color:var(--text3);margin-top:10px}
+.cp-row{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)}
+.cp-row:last-child{border-bottom:0}
+.cp-week{font-weight:600;font-size:13.5px;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:var(--text);font-family:inherit}
+.cp-week:hover{text-decoration:underline}
+.cp-week small{display:block;font-weight:400;color:var(--text3);font-size:11.5px}
+.cp-bar{position:relative;height:16px;border-radius:8px;background:var(--surface2);overflow:hidden}
+.cp-sched,.cp-fill{position:absolute;top:0;bottom:0}
+.cp-sched{left:0;background:var(--green)}
+.cp-st-tight .cp-sched{background:var(--warn)}
+.cp-st-over .cp-sched{background:var(--red)}
+.cp-fill{background:repeating-linear-gradient(45deg,var(--warn) 0 4px,var(--warn-bg) 4px 8px)}
+.cp-cap{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--text)}
+.cp-nums{font-size:12px;color:var(--text2);margin-top:5px;font-variant-numeric:tabular-nums}
+.cp-badge{font-size:12px;font-weight:700;padding:3px 10px;border-radius:12px;white-space:nowrap}
+.cp-ok{background:var(--green-light);color:var(--green-dark)}
+.cp-tight{background:var(--warn-bg);color:var(--warn)}
+.cp-over{background:var(--unavail-bg);color:var(--unavail-text)}
+.cp-need{font-size:12.5px;margin-top:4px}
+@media(max-width:640px){.cp-row{grid-template-columns:1fr}.cp-badge{justify-self:start}}
 .jd-box{margin:12px 0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface2);padding:12px 14px;display:grid;gap:10px}
 .jd-hd{display:flex;align-items:center;justify-content:space-between;font-size:13px}
 .jd-hd b{font-size:14px}
@@ -1098,6 +1163,9 @@ if('serviceWorker' in navigator){
   </div>
   <span class="hdr-name">Team Availability</span>
   <div class="hdr-right">
+    <button class="hdr-gear" id="sr-btn" onclick="openSearch(event)" title="Search (Ctrl+K)" aria-label="Search">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
     <button class="hdr-gear nt-btn" id="nt-btn" onclick="openAlerts(event)" title="Job alerts" aria-label="Job alerts">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9a6 6 0 1112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M10 19a2 2 0 004 0" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
       <span class="nt-badge" id="nt-badge" style="display:none"></span>
@@ -6421,7 +6489,9 @@ function mgrSubTabsHtml(){
   return `<div class="mgr-sub-tabs">
       <button class="mgr-sub-tab ${mgrMode==='individual'?'active':''}" onclick="setMgrMode('individual')">Individual</button>
       <button class="mgr-sub-tab ${mgrMode==='dispatch'?'active':''}" onclick="setMgrMode('dispatch')">Dispatch</button>
-      <button class="mgr-sub-tab ${mgrMode==='reports'?'active':''}" onclick="setMgrMode('reports')">Project reports</button>${currentUserIsTester?`
+      <button class="mgr-sub-tab ${mgrMode==='reports'?'active':''}" onclick="setMgrMode('reports')">Project reports</button>${currentUserIsEditor?`
+      <button class="mgr-sub-tab ${mgrMode==='workload'?'active':''}" onclick="setMgrMode('workload')">Workload</button>
+      <button class="mgr-sub-tab ${mgrMode==='capacity'?'active':''}" onclick="setMgrMode('capacity')">Capacity</button>`:''}${currentUserIsTester?`
       <button class="mgr-sub-tab ${mgrMode==='tech'?'active':''}" onclick="setMgrMode('tech')">Tech tracking</button>`:''}${currentUserIsEditor?`
       <button class="mgr-sub-tab ${mgrMode==='feedback'?'active':''}" onclick="setMgrMode('feedback')">Feedback${fbBadgeHtml()}</button>
       <button class="mgr-sub-tab ${mgrMode==='swaps'?'active':''}" onclick="setMgrMode('swaps')">Swaps${swBadgeHtml()}</button>`:''}${currentUserIsAccessAdmin?`
@@ -6433,6 +6503,7 @@ async function renderManager(){
   if(mgrMode==='tech'&&!currentUserIsTester) mgrMode='dispatch'; // Testers-only tab
   if(mgrMode==='feedback'&&!currentUserIsEditor) mgrMode='dispatch'; // Manager view people only
   if(mgrMode==='swaps'&&!currentUserIsEditor) mgrMode='dispatch';
+  if((mgrMode==='workload'||mgrMode==='capacity')&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='access'&&!currentUserIsAccessAdmin) mgrMode='dispatch'; // Azure editors only
   await ensureAvailabilityLoaded(selectedWeekKey);
   let names=getNames();
@@ -6458,6 +6529,19 @@ async function renderManager(){
     subLbl.textContent='Who has access';
     el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="acc-root"></div><div id="acc-live" class="acc-live" role="status" aria-live="polite"></div>`;
     accShow();
+    return;
+  }
+
+  if(mgrMode==='workload'){
+    subLbl.textContent='Workload · Week of '+week.label;
+    el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="wl-root"></div>`;
+    wlShow();
+    return;
+  }
+  if(mgrMode==='capacity'){
+    subLbl.textContent='Capacity · the next 8 weeks';
+    el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="cp-root"></div>`;
+    cpShow();
     return;
   }
 
@@ -7173,6 +7257,22 @@ const JCITDispatch=(function(){
   document.addEventListener('input',function(ev){ if(ev.target&&ev.target.id==='jd-mat'){ jd.draft=ev.target.value; const b=document.querySelector('[data-dpact="jd-mat-save"]'); if(b&&jd.data&&jd.data.mine) b.disabled=!!jd.busy||jd.draft===(jd.data.mine.materials||''); } });
   document.addEventListener('change',function(ev){ if(ev.target&&ev.target.id==='jd-photo'){ const f=ev.target.files; jdUpload(f).then(function(){ try{ ev.target.value=''; }catch(_){} }); } });
 
+  // Everything on the calendar (any date) whose name, client, address, notes, status or crew matches every word typed.
+  // Upcoming first (soonest first), then the past (latest first).
+  async function searchAllJobs(q){
+    await ensureLoaded();
+    const toks=String(q||'').toLowerCase().split(/\s+/).filter(Boolean); if(!toks.length) return [];
+    const today=toISO(new Date());
+    const hits=state.jobs.filter(function(j){
+      const hay=[j.project,j.client,j.address,j.notes,j.poc,j.status].concat(j.lead||[],j.technicians||[]).join(' ').toLowerCase();
+      return toks.every(function(t){ return hay.indexOf(t)>=0; });
+    });
+    const upcoming=hits.filter(function(j){ return String(j.date||'')>=today; }).sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); });
+    const past=hits.filter(function(j){ return String(j.date||'')<today; }).sort(function(a,b){ return String(b.date).localeCompare(String(a.date)); });
+    return upcoming.concat(past).slice(0,10).map(function(j){ return {id:j.id,project:j.project||'',client:j.client||'',date:j.date||'',startTime:j.startTime||'',cancelled:!!j.cancelled,crew:crewOf(j).map(function(c){ return c.name; })}; });
+  }
+  async function rosterNames(){ await ensureLoaded(); return state.workers.filter(function(w){ return w.active; }).map(function(w){ return w.name; }); }
+  function openJobDetail(id){ const j=jobById(id); if(!j) return false; modal={type:'detail',job:j}; renderModalRoot(); return true; }
   // Same-day jobs a person is already on (for the swap picker and the manager's approval card).
   function sameDayJobs(name,date,exceptId){
     const k=normNameKey(name);
@@ -8164,7 +8264,7 @@ const JCITDispatch=(function(){
     }));
   }
 
-  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch };
+  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch, openJob: openJobDetail, searchAll: searchAllJobs, rosterNames: rosterNames };
 })();
 
 async function renderCrewView(){
@@ -9839,6 +9939,251 @@ function ntOpenFromLink(){
     history.replaceState(null,'',location.pathname+location.hash);
     setTimeout(function(){ openAlerts(); },300);
   }catch(_){}
+}
+
+// ── Search everywhere ─────────────────────────────────────────────────────────
+// One box (the header magnifier, Ctrl/Cmd+K, or "/") for jobs, people, project plans, floor maps, sheets and what
+// is inside them (a desk number). Each kind is searched with what the person is already allowed to read, so
+// the results are the same ones they could reach by hand: jobs and people for everyone; plans for Project Planners
+// (and editors); floor maps and sheet contents for Testers. A kind that fails to answer is simply left out.
+const srCache={contacts:null,plans:null,maps:null};
+function srNorm(s){ return String(s||'').toLowerCase(); }
+// first name + initial of the second word: "Dylan M" and "Dylan McCormack" are one person
+function srKey(n){ const t=srNorm(n).split(/\s+/).filter(Boolean); return t.length>1?t[0]+'|'+t[1][0]:(t[0]||''); }
+function srMatches(hay,toks){ const h=srNorm(hay); return toks.every(function(t){ return h.indexOf(t)>=0; }); }
+// Calls fn when cond() is true (checked every 100 ms), or after 6 s whatever happens.
+function srWhen(cond,fn){
+  let n=0; (function tick(){ let ready=false; try{ ready=cond(); }catch(_){ ready=true; } if(ready||++n>60){ fn(); return; } setTimeout(tick,100); })();
+}
+async function srApi(path){
+  const token=await getApiToken();
+  const res=await fetch(path,{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  return res.json();
+}
+function srFmtDate(d){ return d||''; }
+async function srJobs(q){
+  const list=await JCITDispatch.searchAll(q);
+  return list.map(function(j){
+    return {title:j.project||'(no name)',sub:[srFmtDate(j.date),j.startTime,j.client,j.cancelled?'cancelled':''].filter(Boolean).join(' · ')+(j.crew.length?' · '+j.crew.join(', '):''),act:function(){ JCITDispatch.openJob(j.id); }};
+  });
+}
+async function srPeople(q){
+  const toks=srNorm(q).split(/\s+/).filter(Boolean), digits=String(q).replace(/\D/g,'');
+  if(!srCache.contacts){ try{ const d=await srApi('/api/contacts'); srCache.contacts=[].concat(d.staff||[],d.custom||[]); }catch(_){ srCache.contacts=[]; } }
+  const roster=await JCITDispatch.rosterNames();
+  const seen={}, out=[];
+  const add=function(c){ const k=srNorm(c.name); if(seen[k]) return; seen[k]=1; out.push(c); };
+  srCache.contacts.forEach(function(c){
+    const phoneDigits=String(c.phone||'').replace(/\D/g,'');
+    if(srMatches([c.name,c.role,c.email].join(' '),toks)||(digits.length>=4&&phoneDigits.indexOf(digits)>=0)) add({name:c.name,phone:c.phone||'',email:c.email||'',role:c.role||''});
+  });
+  roster.forEach(function(n){ if(srMatches(n,toks)&&!out.some(function(c){ return srKey(c.name)===srKey(n); })) add({name:n,phone:'',email:'',role:'On the crew'}); });
+  return out.slice(0,8).map(function(c){
+    return {title:c.name,sub:c.role||'',links:[c.phone?{t:'Call '+c.phone,h:'tel:'+String(c.phone).replace(/[^\d+]/g,'')}:null,c.phone?{t:'Text',h:'sms:'+String(c.phone).replace(/[^\d+]/g,'')}:null,c.email?{t:c.email,h:'mailto:'+c.email}:null].filter(Boolean),
+      act:function(){ crewSelectedWorker=roster.filter(function(n){ return srKey(n)===srKey(c.name); })[0]||c.name; switchTab('crew'); }};
+  });
+}
+async function srPlans(q){
+  const toks=srNorm(q).split(/\s+/).filter(Boolean);
+  if(!srCache.plans){ const d=await srApi('/api/plans'); srCache.plans=d.plans||[]; }
+  return srCache.plans.filter(function(p){ return srMatches([p.project,p.client,p.account].join(' '),toks); }).slice(0,6).map(function(p){
+    return {title:p.project||'(no name)',sub:[p.client,'Project plan'].filter(Boolean).join(' · '),act:function(){
+      switchTab('planning');
+      // the tab loads its own list first; open the plan once that has finished so it can't paint over this
+      srWhen(function(){ const r=ppEl(); return !!r&&!/Loading…/.test(r.textContent); },function(){ try{ openPlan(p.id); }catch(_){} });
+    }};
+  });
+}
+async function srMaps(q){
+  const toks=srNorm(q).split(/\s+/).filter(Boolean);
+  if(!srCache.maps){ const d=await srApi('/api/floormaps'); srCache.maps=d.maps||[]; }
+  return srCache.maps.filter(function(m){ return srMatches([m.name,m.project,m.jobName,m.floorLabel].join(' '),toks); }).slice(0,6).map(function(m){
+    return {title:m.name||m.project||m.jobName||'Floor map',sub:[m.floorLabel,m.project||m.jobName,'Floor map'].filter(Boolean).join(' · '),act:function(){
+      switchTab('floormap');
+      srWhen(function(){ return fm.maps!==null&&!fm.loading; },function(){ try{ fmOpenMap(m.id); }catch(_){} });
+    }};
+  });
+}
+async function srSheets(q){
+  const d=await srApi('/api/jobsheet/search?q='+encodeURIComponent(q)+'&cells=1');
+  // The Job Sheets tab loads its workspaces and then its first sheet on its own; wait for that to settle before
+  // opening ours, or it would be replaced by that first sheet a moment later.
+  const open=function(id,workspaceId){ return function(){
+    switchTab('jobsheet');
+    srWhen(function(){ return !jsWsLoading&&!jsLoading&&jsWorkspaces.length>0; },function(){ try{ if(workspaceId) jsSelectWorkspace(workspaceId,id); else jsLoadSheet(id); }catch(_){} });
+  }; };
+  const sheets=(d.results||[]).slice(0,6).map(function(x){ return {group:'sheets',title:x.name,sub:(x.workspaceName?x.workspaceName+' · ':'')+'Sheet',act:open(x.id,x.workspaceId)}; });
+  const rows=(d.rows||[]).slice(0,8).map(function(r){ return {group:'rows',title:r.text||'(row)',sub:'In '+(r.sheetName||'a sheet'),act:open(r.sheetId,null)}; });
+  return {sheets:sheets,rows:rows};
+}
+function openSearch(e){
+  if(e&&e.preventDefault) e.preventDefault();
+  const existing=document.getElementById('sr-in'); if(existing){ existing.focus(); return; }
+  ['info-menu','settings-menu'].forEach(function(id){ const m=document.getElementById(id); if(m) m.classList.remove('open'); });
+  const opener=document.activeElement;
+  const GROUPS=[['jobs','Jobs'],['people','People'],['plans','Project plans'],['maps','Floor maps'],['sheets','Sheets'],['rows','Inside sheets']];
+  const st={q:'',seq:0,loading:false,sel:0,groups:{},timer:null,flat:[]};
+  const ov=document.createElement('div'); ov.className='dp-overlay sr-ov';
+  ov.innerHTML='<div class="dp-modal sr-modal" role="dialog" aria-modal="true" aria-label="Search" tabindex="-1">'
+    +'<div class="sr-head"><input type="text" id="sr-in" role="combobox" aria-expanded="true" aria-controls="sr-body" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search jobs, people, plans, floor maps, sheets, desk numbers"/></div>'
+    +'<div class="sr-body" id="sr-body" role="listbox" aria-label="Results" aria-live="polite"></div>'
+    +'<div class="sr-foot">↑ ↓ to move · Enter to open · Esc to close</div></div>';
+  document.body.appendChild(ov);
+  const input=ov.querySelector('#sr-in'), body=ov.querySelector('#sr-body');
+  function close(){ clearTimeout(st.timer); st.seq++; ov.remove(); document.removeEventListener('keydown',onKey,true); if(opener&&opener.focus&&document.body.contains(opener)) opener.focus(); }
+  function pick(i){ const it=st.flat[i]; if(!it) return; close(); try{ it.act(); }catch(err){ console.error(err); } }
+  function render(){
+    st.flat=[]; let h='';
+    GROUPS.forEach(function(g){
+      const items=st.groups[g[0]]||[]; if(!items.length) return;
+      h+='<div class="sr-grp">'+esc(g[1])+'</div>';
+      items.forEach(function(it){
+        const i=st.flat.length; st.flat.push(it);
+        h+='<div class="sr-item'+(i===st.sel?' sr-sel':'')+'" role="option" aria-selected="'+(i===st.sel)+'" data-i="'+i+'" tabindex="-1"><div class="sr-t">'+esc(it.title)+'</div>'+(it.sub?'<div class="sr-s">'+esc(it.sub)+'</div>':'')
+          +(it.links&&it.links.length?'<div class="sr-links">'+it.links.map(function(l){ return '<a href="'+esc(l.h)+'" data-link="1">'+esc(l.t)+'</a>'; }).join('')+'</div>':'')+'</div>';
+      });
+    });
+    if(!st.flat.length) h=st.q.length<2?'<div class="sr-empty">Type at least two letters.</div>':(st.loading?'<div class="sr-empty" role="status">Searching…</div>':'<div class="sr-empty">Nothing found for “'+esc(st.q)+'”.</div>');
+    else if(st.loading) h+='<div class="sr-grp" role="status">Still searching…</div>';
+    body.innerHTML=h;
+    const sel=body.querySelector('.sr-sel'); if(sel&&sel.scrollIntoView) sel.scrollIntoView({block:'nearest'});
+    input.setAttribute('aria-activedescendant','');
+  }
+  async function run(q){
+    const my=++st.seq; st.q=q; st.groups={}; st.sel=0; st.loading=q.length>=2; render();
+    if(q.length<2) return;
+    const put=function(k,items){ if(my!==st.seq) return; st.groups[k]=items; render(); };
+    const jobs=[srJobs(q).then(function(g){ put('jobs',g); }),srPeople(q).then(function(g){ put('people',g); })];
+    // only kinds the person can actually open: Planning and Floor Plans are Planners' tabs, Job Sheets is Testers'
+    if(currentUserIsPlanner){ jobs.push(srPlans(q).then(function(g){ put('plans',g); })); jobs.push(srMaps(q).then(function(g){ put('maps',g); })); }
+    if(currentUserIsTester) jobs.push(srSheets(q).then(function(r){ put('sheets',r.sheets); put('rows',r.rows); }));
+    await Promise.allSettled(jobs); // a kind that fails is just absent
+    if(my===st.seq){ st.loading=false; render(); }
+  }
+  function onKey(ev){
+    if(!document.body.contains(ov)){ document.removeEventListener('keydown',onKey,true); return; }
+    if(ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); close(); return; }
+    if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){ if(!st.flat.length) return; ev.preventDefault(); st.sel=(st.sel+(ev.key==='ArrowDown'?1:-1)+st.flat.length)%st.flat.length; render(); return; }
+    if(ev.key==='Enter'&&document.activeElement===input){
+      ev.preventDefault();
+      if(st.timer){ clearTimeout(st.timer); st.timer=null; run(input.value.trim()); return; } // typed since the last search: search that, don't open an old result
+      pick(st.sel); return;
+    }
+    if(ev.key==='Tab'){ ev.preventDefault(); input.focus(); } // one control to move between: keep focus in the box
+  }
+  document.addEventListener('keydown',onKey,true);
+  input.addEventListener('input',function(){ clearTimeout(st.timer); const q=input.value.trim(); st.timer=setTimeout(function(){ st.timer=null; run(q); },220); });
+  body.addEventListener('mousemove',function(ev){ const it=ev.target.closest('.sr-item'); if(it){ const i=+it.getAttribute('data-i'); if(i!==st.sel){ st.sel=i; body.querySelectorAll('.sr-item').forEach(function(x){ x.classList.toggle('sr-sel',+x.getAttribute('data-i')===i); }); } } });
+  body.addEventListener('click',function(ev){ if(ev.target.closest('[data-link]')) return; const it=ev.target.closest('.sr-item'); if(it) pick(+it.getAttribute('data-i')); });
+  ov.addEventListener('mousedown',function(ev){ if(ev.target===ov) close(); });
+  render(); input.focus();
+}
+// Ctrl/Cmd+K anywhere, and "/" when no field has the focus.
+document.addEventListener('keydown',function(ev){
+  if(document.getElementById('sr-in')) return;
+  const t=ev.target, typing=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable);
+  if((ev.key==='k'||ev.key==='K')&&(ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); openSearch(); return; }
+  if(ev.key==='/'&&!typing&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&currentUserName){ ev.preventDefault(); openSearch(); }
+});
+
+// ── Manager view → Workload and Capacity (editors only; the server refuses everyone else) ───────────────────
+// Workload: each person's scheduled hours per day for the selected week, with overtime, double-booked jobs and
+// jobs that run into time they marked unavailable called out. Capacity: the coming weeks' booked work (and crew
+// spots still to fill) against what the crew can do. Numbers come from api/src/lib/workload.js, the same ones
+// the Monday manager digest uses. Hours are scheduled hours (the calendar's Start Time and Duration).
+async function mgApi(path){
+  const token=await getApiToken();
+  const res=await fetch(path,{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+  let data=null; try{ data=await res.json(); }catch(_){}
+  if(!res.ok) throw new Error((data&&data.error)||('Request failed ('+res.status+')'));
+  return data;
+}
+const WL_DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const wl={data:null,loading:false,err:'',issuesOnly:false,open:{},seq:0};
+function wlShow(){ wl.open={}; wlLoad(); }
+async function wlLoad(){
+  const key=selectedWeekKey, my=++wl.seq; wl.loading=true; wl.err='';
+  if(wl.data&&wl.data.weekKey!==key) wl.data=null; // another week's hours must not sit under this week's title while it loads
+  wlPaint();
+  try{ const d=await mgApi('/api/workload?week='+encodeURIComponent(key)); if(my!==wl.seq) return; wl.data=d; }
+  catch(e){ if(my!==wl.seq) return; wl.err=String(e.message||e).slice(0,140); }
+  wl.loading=false; wlPaint();
+}
+function wlLevel(h,t,warn,hi){ return h>t[hi]?'wl-hi':(h>t[warn]?'wl-warn':''); }
+function wlToggle(name){ wl.open[name]=!wl.open[name]; wlPaint(); }
+function wlIssuesOnly(on){ wl.issuesOnly=!!on; wlPaint(); }
+function wlFlagClass(k){ return /-high$/.test(k)||k==='double-booked'||k==='unavailable'?'wl-hi':(/^(overtime|long-day)$/.test(k)||k==='no-availability'?'wl-warn':''); }
+function wlOpenJob(id){ if(window.JCITDispatch&&JCITDispatch.openJob) JCITDispatch.openJob(id); }
+function wlPaint(){
+  const root=document.getElementById('wl-root'); if(!root||mgrMode!=='workload') return;
+  if(wl.err){ root.innerHTML='<div class="empty"><p>'+esc(wl.err)+'</p></div>'; return; }
+  const d=wl.data; if(!d){ root.innerHTML='<div class="empty"><p>Loading…</p></div>'; return; }
+  const t=d.thresholds, s=d.summary;
+  const pill=function(txt,n,cls){ return '<span class="wl-pill'+(n?' '+cls:'')+'"><b>'+n+'</b> '+txt+'</span>'; };
+  let h='<div class="wl-pills"><span class="wl-pill"><b>'+s.jobs+'</b> jobs</span><span class="wl-pill"><b>'+s.totalHours+'</b> scheduled person-hours</span>'
+    +(s.actualHours?'<span class="wl-pill"><b>'+s.actualHours+'</b> h logged</span>':'')
+    +pill('over '+t.WEEK_WARN+' h',s.overtime,'wl-amber')+pill('double-booked',s.doubleBooked,'wl-bad')+pill('booked while unavailable',s.unavailableClashes,'wl-bad')+pill('without availability',s.noAvailability,'wl-amber')+'</div>';
+  h+='<div class="wl-tools"><label><input type="checkbox" '+(wl.issuesOnly?'checked ':'')+'onchange="wlIssuesOnly(this.checked)"/> Only people with something to look at</label>'+(wl.loading?'<span>Refreshing…</span>':'')+'</div>';
+  const rows=d.techs.filter(function(x){ return !wl.issuesOnly||x.flags.length; });
+  h+='<div class="wl-wrap"><table class="wl-table"><thead><tr><th>Person</th>'+d.dates.map(function(dt,i){ return '<th>'+WL_DAYS[i]+'<br/><span style="font-weight:400">'+esc(dt.slice(5).replace('-','/'))+'</span></th>'; }).join('')+'<th>Total</th><th style="text-align:left">To look at</th></tr></thead><tbody>';
+  if(!rows.length) h+='<tr><td colspan="10" style="text-align:center;padding:18px;color:var(--text3)">'+(wl.issuesOnly?'Nothing to look at this week.':'No active crew.')+'</td></tr>';
+  rows.forEach(function(x){
+    const open=!!wl.open[x.name];
+    h+='<tr><td><button class="wl-name" aria-expanded="'+open+'" data-n="'+esc(x.name)+'" onclick="wlToggle(this.getAttribute(\'data-n\'))">'+(open?'▾ ':'▸ ')+esc(x.name)+'</button>'+(x.jobCount?'':'<div class="wl-zero" style="font-size:11px">nothing scheduled</div>')+'</td>';
+    x.days.forEach(function(dd){
+      const lvl=wlLevel(dd.hours,t,'DAY_WARN','DAY_HIGH');
+      const marks=(dd.overlaps.length?'<span class="wl-mark" title="Two jobs overlap">⚠</span>':'')+(dd.unavailableClash.length?'<span class="wl-mark" title="Booked into time marked unavailable">⛔</span>':'');
+      const tip=dd.jobs.map(function(j){ return (j.startTime?j.startTime+' ':'')+j.project+' ('+j.hours+' h'+(j.estimated?' est.':'')+')'; }).join('\n');
+      h+='<td>'+(dd.hours?'<span class="wl-cell '+lvl+'" title="'+esc(tip)+'">'+dd.hours+'</span>'+marks:'<span class="wl-zero">–</span>')+'</td>';
+    });
+    const tl=wlLevel(x.totalHours,t,'WEEK_WARN','WEEK_HIGH');
+    h+='<td><span class="wl-cell '+tl+'">'+x.totalHours+'</span>'+(x.actualHours?'<div class="wl-zero" style="font-size:11px">'+x.actualHours+' h logged</div>':'')+'</td>'
+      +'<td><div class="wl-flags">'+x.flags.map(function(f){ return '<span class="wl-flag '+wlFlagClass(f.kind)+'">'+esc(f.label)+'</span>'; }).join('')+'</div></td></tr>';
+    if(open){
+      h+='<tr class="wl-det"><td colspan="10">'+(x.days.some(function(dd){ return dd.jobs.length; })?x.days.map(function(dd,i){
+        if(!dd.jobs.length) return '';
+        return '<div class="wl-det-day"><b>'+WL_DAYS[i]+' '+esc(dd.date.slice(5).replace('-','/'))+'</b> '+dd.jobs.map(function(j){
+          const bad=dd.overlaps.some(function(p){ return p.indexOf(j.id)>=0; })||dd.unavailableClash.indexOf(j.id)>=0;
+          return '<span>'+esc(j.startTime||'time not set')+' · <button class="wl-job" data-id="'+esc(j.id)+'" onclick="wlOpenJob(this.getAttribute(\'data-id\'))">'+esc(j.project||'(no name)')+'</button> · '+j.hours+' h'+(j.estimated?' (estimated)':'')+(bad?' ⚠':'')+(j.lead?' · lead':'')+'</span>';
+        }).join('<br/><b></b>')+'</div>';
+      }).join(''):'<span class="wl-zero">Nothing scheduled this week.</span>')+'</td></tr>';
+    }
+  });
+  h+='</tbody></table></div><div class="wl-note">Scheduled hours come from each job\'s Start Time and Duration; everyone on a job is scheduled for all of it. A job with no duration counts as '+t.DEFAULT_JOB_HOURS+' h (marked estimated). Amber: a day over '+t.DAY_WARN+' h or a week over '+t.WEEK_WARN+' h. Red: over '+t.DAY_HIGH+' h a day or '+t.WEEK_HIGH+' h a week. ⚠ two jobs overlap, ⛔ booked into time marked unavailable.</div>';
+  root.innerHTML=h;
+}
+
+const cp={data:null,loading:false,err:'',open:{},seq:0};
+function cpShow(){ cp.open={}; cpLoad(); }
+async function cpLoad(){
+  const my=++cp.seq; cp.loading=true; cp.err=''; cpPaint();
+  try{ const d=await mgApi('/api/capacity?weeks=8'); if(my!==cp.seq) return; cp.data=d; }
+  catch(e){ if(my!==cp.seq) return; cp.err=String(e.message||e).slice(0,140); }
+  cp.loading=false; cpPaint();
+}
+function cpToggle(k){ cp.open[k]=!cp.open[k]; cpPaint(); }
+function cpGoWeek(key){ selectWeek(key); setMgrMode('workload'); }
+function cpPaint(){
+  const root=document.getElementById('cp-root'); if(!root||mgrMode!=='capacity') return;
+  if(cp.err){ root.innerHTML='<div class="empty"><p>'+esc(cp.err)+'</p></div>'; return; }
+  const d=cp.data; if(!d){ root.innerHTML='<div class="empty"><p>Loading…</p></div>'; return; }
+  const max=Math.max.apply(null,d.weeks.map(function(w){ return Math.max(w.capacityHours,w.demandHours); }).concat([1]));
+  const pct=function(n){ return Math.min(100,Math.max(0,n/max*100)).toFixed(2); };
+  const lbl=function(m){ const a=new Date(m+'T12:00:00'), b=new Date(a); b.setDate(a.getDate()+6); const f=function(x){ return x.toLocaleDateString('en-US',{month:'short',day:'numeric'}); }; return f(a)+' – '+f(b); };
+  let h='<div class="field-lbl" style="margin-bottom:10px">Booked work (green) and crew spots still to fill (striped) against what the crew can do (the line). Capacity is each person\'s standard '+d.thresholds.STANDARD_WEEK_HOURS+'-hour week, less any time they marked unavailable; anyone who hasn\'t submitted availability counts as a standard week.</div><div class="wl-wrap">';
+  d.weeks.forEach(function(w,i){
+    const label={over:'Over capacity',tight:'Tight',ok:'Room to spare'}[w.status];
+    const open=!!cp.open[w.weekKey];
+    h+='<div class="cp-row cp-st-'+w.status+'"><div><button class="cp-week" onclick="cpGoWeek(\''+esc(w.weekKey)+'\')" title="Open this week in Workload">'+(i===0?'This week':esc(lbl(w.monday)))+'<small>'+(i===0?esc(lbl(w.monday)):w.jobs+' job'+(w.jobs===1?'':'s'))+'</small></button></div>'
+      +'<div><div class="cp-bar" role="img" aria-label="Booked '+w.scheduledHours+' hours, to fill '+w.unfilledHours+', crew can do '+w.capacityHours+'"><div class="cp-sched" style="width:'+pct(w.scheduledHours)+'%"></div><div class="cp-fill" style="left:'+pct(w.scheduledHours)+'%;width:'+Math.min(pct(w.unfilledHours),100-pct(w.scheduledHours)).toFixed(2)+'%"></div><div class="cp-cap" style="left:calc('+pct(w.capacityHours)+'% - 1px)"></div></div>'
+      +'<div class="cp-nums">Booked <b>'+w.scheduledHours+' h</b>'+(w.unfilledHours?' · to fill <b>'+w.unfilledHours+' h</b>':'')+' · crew can do <b>'+w.capacityHours+' h</b>'+(w.utilization==null?'':' · '+Math.round(w.utilization*100)+'%')+'</div>'
+      +(w.assumedTechs||w.awayTechs?'<div class="cp-nums">'+(w.assumedTechs?w.assumedTechs+' of '+w.techs+' haven\'t submitted availability (counted as a standard week)':'')+(w.assumedTechs&&w.awayTechs?' · ':'')+(w.awayTechs?w.awayTechs+' away all week':'')+'</div>':'')
+      +(w.unfilledSlots?'<div class="cp-need"><button class="wl-job" onclick="cpToggle(\''+esc(w.weekKey)+'\')">'+(open?'▾':'▸')+' '+w.unfilledSlots+' crew spot'+(w.unfilledSlots===1?'':'s')+' to fill'+(w.unstaffedJobs?' ('+w.unstaffedJobs+' job'+(w.unstaffedJobs===1?'':'s')+' with nobody yet)':'')+'</button></div>':'')
+      +(open?w.needing.map(function(n){ return '<div class="cp-need">• <button class="wl-job" data-id="'+esc(n.id)+'" onclick="wlOpenJob(this.getAttribute(\'data-id\'))">'+esc(n.project||'(no name)')+'</button> · '+esc([n.date,n.startTime].filter(Boolean).join(' '))+' · needs '+n.need+' more</div>'; }).join(''):'')
+      +'</div><div><span class="cp-badge cp-'+w.status+'">'+esc(label)+'</span></div></div>';
+  });
+  root.innerHTML=h+'</div>';
 }
 
 // ── Shift swaps ───────────────────────────────────────────────────────────────

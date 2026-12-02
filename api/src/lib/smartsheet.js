@@ -762,6 +762,16 @@ async function fetchAllWorkspaces() {
 // Sheets tab's "search Smartsheet for a sheet" box, so a Tester can jump
 // straight to a sheet instead of walking the workspace/sheet pickers.
 async function searchSheets(query) {
+  return (await searchSmartsheet(query)).sheets;
+}
+
+// Rows whose cells match (a desk number, a name) from the same account-wide search: [{ sheetId, sheetName, rowId, text }].
+async function searchSheetRows(query) {
+  return (await searchSmartsheet(query)).rows;
+}
+
+// One account-wide Smartsheet search; returns the sheets whose NAME matches and the rows whose CELLS match.
+async function searchSmartsheet(query) {
   const res = await fetch(`${SMARTSHEET_API_BASE}/search?query=${encodeURIComponent(query)}`, {
     headers: { Authorization: `Bearer ${getToken()}` },
   });
@@ -771,7 +781,11 @@ async function searchSheets(query) {
   }
   const data = await res.json();
   const items = Array.isArray(data.results) ? data.results : [];
-  return items
+  const rows = items
+    .filter((r) => r.objectType === 'row' && r.parentObjectId != null && r.objectId != null)
+    .slice(0, 15)
+    .map((r) => ({ sheetId: String(r.parentObjectId), sheetName: String(r.parentObjectName || ''), rowId: String(r.objectId), text: String(r.text || '').replace(/\s+/g, ' ').trim().slice(0, 140) }));
+  const sheets = items
     .filter((r) => r.objectType === 'sheet')
     .slice(0, 20)
     .map((r) => ({
@@ -780,6 +794,7 @@ async function searchSheets(query) {
       workspaceId: r.parentObjectType === 'workspace' && r.parentObjectId ? String(r.parentObjectId) : null,
       workspaceName: r.parentObjectType === 'workspace' ? (r.parentObjectName || null) : null,
     }));
+  return { sheets, rows };
 }
 
 // One sheet's name + permalink, without its rows (rowsModifiedSince=now
@@ -1278,6 +1293,8 @@ module.exports = {
   deleteSheetAttachment,
   fetchAllWorkspaces,
   searchSheets,
+  searchSheetRows,
+  searchSmartsheet,
   fetchSheetInfo,
   sheetProgress,
   sheetDetail,
