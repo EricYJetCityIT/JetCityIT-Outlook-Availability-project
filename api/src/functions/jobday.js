@@ -4,7 +4,7 @@ const { getContainer } = require('../lib/cosmos');
 const { normNameKey } = require('../lib/nameKey');
 const { audit } = require('../lib/audit');
 const { jobDay, pacificToday } = require('../lib/jobAlerts');
-const { addRowAttachment } = require('../lib/smartsheet');
+const { addRowAttachment, startJobIfNotStarted } = require('../lib/smartsheet');
 const { runSync } = require('./smartsheetSync');
 
 // Job-day checklist for a tech on a job: check in / check out (times recorded by the server, with an optional
@@ -156,7 +156,21 @@ app.http('jobday', {
         next.checkIn = t.iso; next.checkInAdjusted = t.adjusted;
         const saved = await writeRec(container, cur, next);
         audit(context, user, 'jobday.checkin', { jobId: job.id, adjusted: t.adjusted });
-        return { jsonBody: { ok: true, mine: pub(saved) } };
+        // Smartsheet stays the record of how the job is going: the first check-in on a job that has not been started moves its
+        // Status to In Progress. Best effort: a check-in is never refused or delayed by this.
+        let started = false;
+        try {
+          // The site's copy can be a few minutes old, so it is only used to SKIP the sheet read (already started or finished);
+          // the write itself still re-reads the live row.
+          if (!job.status || job.status === 'Not Started') {
+            started = await startJobIfNotStarted(job.id.replace(/^ss-/, ''));
+            if (started) {
+              audit(context, user, 'jobday.status', { jobId: job.id, status: 'In Progress' });
+              await Promise.race([runSync(context, true), new Promise((r) => setTimeout(r, 8000))]); // never hold a check-in on the refresh
+            }
+          }
+        } catch (e) { context.log(`jobday: could not mark the job In Progress (${String((e && e.message) || e).slice(0, 120)})`); }
+        return { jsonBody: { ok: true, mine: pub(saved), started } };
       }
       if (action === 'checkout') {
         if (!live || !live.checkIn) throw bad(409, 'Check in first');

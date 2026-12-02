@@ -60,6 +60,14 @@ const weekDates = (weekKey) => {
   return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
 };
 const weekKeyOf = (monDay) => `wk:${monDay}`;
+// A real Monday written as wk:YYYY-MM-DD (the weeks are keyed by their Monday), not just something shaped like a date.
+const WEEK_RE = /^wk:\d{4}-\d{2}-\d{2}$/;
+function isWeekKey(week) {
+  if (!WEEK_RE.test(week)) return false;
+  const day = week.slice(3), d = new Date(`${day}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day && d.getUTCDay() === 1;
+}
+
 
 const crewOf = (job) => [...new Set([...(job.lead || []), ...(job.technicians || [])].map((n) => String(n || '').trim()).filter(Boolean))];
 
@@ -243,6 +251,6 @@ async function readLogs(container, fromDay, toDay) {
 }
 
 module.exports = {
-  THRESHOLDS, parseTimeOfDay, parseHours, addDays, weekDates, weekKeyOf, crewOf,
+  THRESHOLDS, parseTimeOfDay, parseHours, addDays, weekDates, weekKeyOf, isWeekKey, crewOf,
   buildWorkload, buildCapacity, readState, activePeople, readWeekEntries, readLogs, readDefaults, DEFAULT_PK,
 };
