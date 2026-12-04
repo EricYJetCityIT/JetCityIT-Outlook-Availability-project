@@ -308,6 +308,31 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 #ms-user-badge{min-width:0;max-width:150px}
 .ms-badge-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:520px){.hdr{padding:0 12px;gap:8px}.hdr-right{gap:6px}#ms-user-badge{max-width:110px}}
+/* Phones: the header and the tab bar must fit the screen. If either is wider than the phone, the whole page becomes wider
+   than the screen and the phone shrinks everything to fit, which is why the app looked tiny. */
+@media(max-width:600px),(max-height:520px) and (pointer:coarse){
+  .hdr-name{display:none}
+  .hdr-right{gap:5px}
+  #ms-user-badge{padding:4px 7px!important}
+  #ms-user-badge .ms-badge-name{display:none}
+  /* (prefixed with body so they beat the base rules that come later in the file) the underline is drawn inside the scrolling bar so it is not clipped */
+  body .tabs{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -12px 16px;padding:0 6px;border-bottom:0;box-shadow:inset 0 -2px 0 var(--border)}
+  body .tabs::-webkit-scrollbar{display:none}
+  body .tab{flex:0 0 auto;white-space:nowrap;padding:12px 13px;font-size:14px;margin-bottom:0}
+  body .company-logo-wrap{display:none}  /* the big banner took a quarter of the screen; the logo is already in the header */
+  body[data-tab="planning"] .week-bar,body[data-tab="floormap"] .week-bar,body[data-tab="invoice"] .week-bar,body[data-tab="jobsheet"] .week-bar{display:none}  /* weeks mean nothing on these screens */
+  body .section-head{margin-bottom:14px}
+  body .section-head h1{font-size:24px}
+  body .js-mode-toggle{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-left:-12px;margin-right:-12px;padding:0 12px 2px}
+  body .js-mode-toggle::-webkit-scrollbar{display:none}
+  body .js-mode-btn{flex:0 0 auto;min-height:40px;white-space:nowrap}
+  body .pp-box{overflow-x:auto}
+  /* Floor plan list: the sub-tab already says "Floor Plans", so skip the second title; buttons in rows; no Delete beside every card (it is in the plan's ⋯ menu) */
+  #fm-root .section-head>div:first-child{display:none}
+  #fm-root .section-head>div:last-child{display:flex;flex-wrap:wrap;gap:8px;width:100%}
+  #fm-root .section-head .btn{flex:1 1 calc(50% - 4px);min-height:44px;justify-content:center}
+  body .fm-card-del{display:none}
+}
 .company-logo-wrap{display:flex;justify-content:center;align-items:center;padding:28px 0 8px}
 .company-logo-wrap img{height:160px;width:auto;object-fit:contain}
 
@@ -739,6 +764,85 @@ body.is-tester #tab-jobsheet{display:inline-block}
 .fm-map.fm-editing .leaflet-container{cursor:crosshair}
 .fm-side{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;max-height:min(72vh,720px);overflow-y:auto;box-sizing:border-box}
 .fm-side h3{font-size:13px;font-weight:600;color:var(--text2);margin:12px 0 4px}
+/* ── Floor plan on a phone: the plan fills the screen; the desk list is a bottom sheet ── */
+.fm-bar{display:flex;align-items:center;gap:6px;min-height:52px;padding:0 8px}
+.fm-bar-btn{min-width:44px;height:44px;padding:0 6px;border:none;background:transparent;font-size:22px;color:var(--text);border-radius:10px;cursor:pointer;font-family:inherit;display:flex;align-items:center;justify-content:center}
+.fm-bar-btn:active{background:var(--surface2)}
+.fm-bar-btn:disabled{opacity:.45}
+.fm-bar-primary{background:var(--green);color:#fff;font-size:15px;font-weight:600;padding:0 14px}
+.fm-bar-title{flex:1;min-width:0;font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fm-more{position:absolute;right:8px;top:54px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 28px rgba(15,23,36,.28);padding:6px;min-width:230px;z-index:40}
+.fm-more button{display:block;width:100%;text-align:left;min-height:48px;padding:0 14px;border:none;background:none;font:inherit;font-size:15px;color:var(--text);border-radius:8px;cursor:pointer}
+.fm-more button:active{background:var(--surface2)}
+.fm-more .fm-more-danger{color:var(--red)}
+.fm-edit-hint{padding:0 14px 8px;font-size:13px;color:var(--text2)}
+.fm-grab{display:block;width:100%;height:26px;border:none;background:none;cursor:pointer;padding:0}
+.fm-grab span{display:block;width:42px;height:5px;border-radius:3px;background:var(--border2);margin:10px auto 0}
+body.fm-immersive{overflow:hidden;overscroll-behavior:none}
+html:has(body.fm-immersive){overscroll-behavior:none}
+body.fm-immersive .fm-sheet-hd{touch-action:none}
+body.fm-immersive .fm-sheet-body{overscroll-behavior:contain}
+body.fm-immersive #fm-root>.empty,body.fm-immersive #fm-root>.fm-toolbar{padding:calc(16px + env(safe-area-inset-top)) 16px 16px}
+body.fm-immersive .hdr,body.fm-immersive .tabs,body.fm-immersive #tip-slot,body.fm-immersive .week-bar,body.fm-immersive #fm-ppnav{display:none!important}
+body.fm-immersive .page{padding:0;max-width:none}
+body.fm-immersive #view-floormap{position:fixed;inset:0;z-index:150;background:var(--bg)}
+body.fm-immersive #fm-root{position:absolute;inset:0}
+body.fm-immersive .fm-top{position:absolute;top:0;left:0;right:0;z-index:30;background:var(--surface);box-shadow:0 1px 6px rgba(15,23,36,.16);padding-top:env(safe-area-inset-top)}
+body.fm-immersive .fm-toolbar{margin:0;gap:0;display:block}
+body.fm-immersive .fm-layout{position:absolute;inset:0;display:block}
+body.fm-immersive .fm-map{position:absolute;inset:0;height:auto;border:0;border-radius:0;z-index:0;isolation:isolate}
+body.fm-immersive .fm-side{position:absolute;left:0;right:0;bottom:0;z-index:25;max-height:none;border:none;border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(15,23,36,.2);padding:0;display:flex;flex-direction:column;overflow:hidden;transition:height .22s ease}
+body.fm-immersive .fm-sheet-peek{height:calc(152px + env(safe-area-inset-bottom))}
+body.fm-immersive .fm-sheet-open{height:74vh;height:74dvh}
+body.fm-immersive .fm-sheet-hd{padding:0 14px 10px;flex:none}
+body.fm-immersive .fm-sheet-body{overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;padding:0 14px calc(20px + env(safe-area-inset-bottom))}
+body.fm-immersive .fm-sheet-peek .fm-sheet-body{display:none}
+body.fm-immersive .fm-prog{gap:6px 10px}
+body.fm-immersive .fm-prog-bar{flex:1 0 100%}
+body.fm-immersive .fm-prog-txt{flex:1;min-width:0}
+body.fm-immersive .fm-prog-eta{display:none}
+body.fm-immersive .fm-prog .btn{min-height:40px;padding:0 14px;font-size:14px}
+body.fm-immersive .fm-input{height:46px;font-size:16px;margin-top:8px}
+body.fm-immersive .fm-row{min-height:48px;font-size:16px;padding:10px 8px}
+body.fm-immersive .fm-chip{min-height:38px;padding:0 14px;font-size:14px}
+body.fm-immersive .fm-legend{gap:8px}
+body.fm-immersive .fm-floors{margin:0;border:0;border-top:1px solid var(--border);border-radius:0;padding:6px 10px}
+body.fm-immersive .fm-floors-sum{display:none}
+body.fm-immersive .fm-floors-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+body.fm-immersive .fm-floors-chips .fm-chip{flex:0 0 auto}
+body.fm-immersive .js-outbox-bar{margin:0;border-radius:0}
+body.fm-immersive .fm-banner{margin:0;border-radius:0;border-left:0;border-right:0}
+body.fm-immersive .fm-pin{min-width:34px;height:34px;border-radius:17px;font-size:14px;line-height:30px;padding:0 9px}
+body.fm-immersive .fm-map.fm-far .fm-pin{min-width:16px;width:16px;height:16px;padding:0;font-size:0;line-height:0;border-width:2px;border-radius:8px}
+body.fm-immersive .fm-map.fm-far .fm-pin::after{content:"";position:absolute;inset:-12px}
+body.fm-immersive .leaflet-top.leaflet-left{left:auto;right:10px;top:calc(env(safe-area-inset-top) + var(--fm-top-h,60px) + 6px)}
+body.fm-immersive .leaflet-bar a{width:44px;height:44px;line-height:44px;font-size:24px}
+body.fm-immersive .leaflet-control-zoom{margin:0;border:none;box-shadow:0 2px 10px rgba(15,23,36,.3)}
+@media(orientation:landscape) and (max-height:520px){
+  /* a phone on its side: the desk list is a column on the right, always open, and the plan gets the rest */
+  body.fm-immersive{--fm-side-w:min(340px,42vw)}
+  body.fm-immersive .fm-side.fm-sheet{left:auto;top:0;width:var(--fm-side-w);height:auto;border-radius:0;box-shadow:-4px 0 18px rgba(15,23,36,.18);padding-top:env(safe-area-inset-top)}
+  body.fm-immersive .fm-sheet-peek .fm-sheet-body{display:block}
+  body.fm-immersive .fm-grab{display:none}
+  body.fm-immersive .fm-top{right:var(--fm-side-w)}
+  body.fm-immersive .fm-map{right:var(--fm-side-w)}
+  body.fm-immersive .fm-bar{min-height:46px}
+  body.fm-immersive .fm-more{right:calc(var(--fm-side-w) + 8px)}
+}
+@media(max-width:820px),(max-height:520px) and (pointer:coarse) and (max-width:1000px){
+  /* the desk popup (shared with Job Sheets) becomes a sheet from the bottom with big touch targets */
+  body .js-modal-backdrop{align-items:flex-end;padding:0}
+  body .js-modal{max-width:none;border-radius:18px 18px 0 0;max-height:92vh;max-height:92dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  body .js-modal-head{position:sticky;top:0;background:var(--surface);z-index:2;padding:14px 16px}
+  body .js-modal-body{padding:16px calc(16px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) 16px}
+  body .js-modal-close{font-size:30px;min-width:44px;min-height:44px}
+  body .js-check{min-height:48px;font-size:16px;gap:12px}
+  body .js-check input{width:24px;height:24px}
+  body .js-edit,body .fm-input,body .fm-pop input{font-size:16px}
+  body .js-photo-full{max-width:100%;max-height:60vh}
+  body .js-photo-lg{width:100%;height:160px}
+  body .js-photo-add-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1.5px solid var(--green);border-radius:10px;font-size:14px}
+}
 .fm-pin-wrap{background:transparent;border:none}
 #fm-print{display:none}
 .fm-rep-table{width:100%;border-collapse:collapse;font-size:12px}
@@ -1875,6 +1979,12 @@ async function deleteAll(){
 }
 
 // ── Tabs ──────────────────────────────────────────────────────────────────────
+// Centers a tab in the scrolling tab bar. Only the bar moves; the page never scrolls because of it.
+function scrollTabIntoView(t){
+  try{ const bar=t&&t.parentElement; if(!bar||bar.scrollWidth<=bar.clientWidth) return;
+    const left=bar.scrollLeft+(t.getBoundingClientRect().left-bar.getBoundingClientRect().left)-(bar.clientWidth-t.offsetWidth)/2;
+    bar.scrollTo({left:Math.max(0,left)}); }catch(_){}
+}
 function switchTab(id){
   flushPendingSave();
   // Manager view is editor-only (Entra DataEditor role / EDITOR_UPNS). The tab
@@ -1894,16 +2004,19 @@ function switchTab(id){
   // Project Planners only, and the Project Planning tab stays highlighted.
   if(id === 'floormap' && !currentUserIsPlanner) return;
   if(id === 'planning' && ppView === 'floorplans') ppView = 'plans';
+  document.body.setAttribute('data-tab',id);
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   document.getElementById('view-'+id).classList.add('active');
   document.getElementById(id==='floormap'?'tab-planning':'tab-'+id).classList.add('active');
+  scrollTabIntoView(document.getElementById(id==='floormap'?'tab-planning':'tab-'+id)); // the tab bar scrolls sideways on a phone
   if(id==='floormap'){ ppView='floorplans'; var fmNav=document.getElementById('fm-ppnav'); if(fmNav) fmNav.innerHTML='<div class="section-head"><div><h1>Project Planning</h1><p>Floor plans with a pin per desk, matched to a job sheet’s rows and live photos.</p></div></div>'+ppNavHtml(); }
   if(id==='manager')renderManager();
   if(id==='crew')renderCrewView();
   if(id==='planning')renderPlanning();
   if(id==='jobsheet')renderJobsheet();
   if(id==='floormap')renderFloormap();
+  if(typeof fmSyncImmersive==='function'&&typeof fm!=='undefined') fmSyncImmersive();
   if(id==='invoice')renderFinancial();
   tipShow(id==='floormap'?'planning':id);
 }
@@ -3260,13 +3373,105 @@ function renderFloormap(){
   if(fm.mode==='list' && fm.maps===null && !fm.loading){ fmLoadList(); return; }
   fmPaint();
 }
+// ── Phone layout for an open floor plan ───────────────────────────────────────────────────────────────────
+// On a phone the open plan takes the whole screen (the header, tabs and page titles step aside), a slim bar sits on top,
+// and the desk list, search and progress live in a bottom sheet. The same functions draw everything; fm.ph says which
+// layout is in use and fmSyncImmersive keeps the page in step.
+const FM_PHONE_Q='(max-width:820px), (max-height:520px) and (pointer:coarse) and (max-width:1000px)';
+function fmPhone(){ try{ return window.matchMedia(FM_PHONE_Q).matches; }catch(_){ return false; } }
+function fmSyncImmersive(){
+  const v=document.getElementById('view-floormap');
+  const on=!!(fm.ph && fm.mode==='map' && v && v.classList.contains('active'));
+  document.body.classList.toggle('fm-immersive',on);
+  if(!on) fm.moreOpen=false;
+  return on;
+}
+function fmSyncTopH(){ const t=document.getElementById('fm-top'); if(t) document.body.style.setProperty('--fm-top-h',t.offsetHeight+'px'); }
+function fmFitOpts(){
+  if(!document.body.classList.contains('fm-immersive')) return {};
+  const top=document.getElementById('fm-top'), h=top?top.offsetHeight:60;
+  fmSyncTopH();
+  const side=window.matchMedia('(orientation:landscape) and (max-height:520px)').matches;
+  return {paddingTopLeft:[8,h+8], paddingBottomRight:[8,side?8:168]};
+}
+// Fit the whole plan into the part of the screen the bar and sheet leave free. Redone when that part changes (the floors
+// strip and offline banner arrive a moment after the map), but never once the person has panned or zoomed themselves.
+function fmRefit(force){
+  if(!fm.lmap||!fm.map||(fm.userMoved&&!force)) return;
+  fm.fitting=true;
+  try{ fm.lmap.invalidateSize(); fm.lmap.fitBounds([[0,0],[fm.map.imgH||1000,fm.map.imgW||1000]],Object.assign({animate:false},fmFitOpts())); }
+  finally{ fm.fitting=false; }
+  if(force) fm.userMoved=false;
+}
+function fmFly(ll,z,o){ fm.flying=true; setTimeout(()=>{ fm.flying=false; },650); fm.lmap.flyTo(ll,z,o); }
+function fmSheetSet(state){
+  if(fm.moreOpen){ fm.moreOpen=false; fmRenderToolbar(); }
+  fm.sheetState=state;
+  const el=document.getElementById('fm-side'); if(el&&fm.ph) el.className='fm-side fm-sheet fm-sheet-'+state;
+}
+function fmRevealPin(label){
+  if(!fm.ph||!fm.lmap) return;
+  const n=fmNorm(label), p=fm.map.pins.find(q=>fmNorm(q.label)===n); if(!p) return;
+  const modal=document.getElementById('fm-modal'), top=document.getElementById('fm-top');
+  const topB=top?top.offsetHeight:60, free=window.innerHeight-(modal?modal.offsetHeight:0);
+  if(free<topB+90) return; // the popup covers nearly everything; nothing sensible to do
+  const pt=fm.lmap.latLngToContainerPoint(fmLatLng(p)), size=fm.lmap.getSize();
+  fm.lmap.panBy([pt.x-size.x/2, pt.y-(topB+(free-topB)/2)],{animate:true});
+}
+function fmOpenSearch(e,input){
+  if(fm.sheetState==='open') return;
+  e.preventDefault(); // we focus it ourselves, after the sheet has jumped to its open height
+  const el=document.getElementById('fm-side'); if(el) el.style.transition='none';
+  fmSheetSet('open'); input.focus();
+  setTimeout(()=>{ const x=document.getElementById('fm-side'); if(x) x.style.transition=''; },60);
+}
+function fmSheetToggle(){ fmSheetSet(fm.sheetState==='open'?'peek':'open'); }
+function fmToggleMore(){ fm.moreOpen=!fm.moreOpen; fmRenderToolbar(); }
+function fmMore(fn){ fm.moreOpen=false; fmRenderToolbar(); fn(); }
+function fmPhoneBarHtml(){
+  const m=fm.map;
+  let right, menu='';
+  if(fm.editing){
+    right='<button class="fm-bar-btn fm-bar-primary" '+(fm.dirty?'':'disabled')+' onclick="fmSavePins()">Save</button><button class="fm-bar-btn" style="font-size:15px" onclick="fmToggleEdit()">Done</button>';
+  }else{
+    right='<button class="fm-bar-btn" aria-label="Find a desk by scanning its label" onclick="fmScanOpen()">📷</button>'+
+          '<button class="fm-bar-btn" aria-label="More actions" aria-expanded="'+(fm.moreOpen?'true':'false')+'" onclick="fmToggleMore()">⋯</button>';
+    if(fm.moreOpen) menu='<div class="fm-more" role="menu">'+
+      (fm.act?'<button role="menuitem" onclick="fmMore(fmShowTechSummary)">👥 Tech summary</button>':'')+
+      (fm.sheet?'<button role="menuitem" onclick="fmMore(fmShowReport)">📄 Closeout report</button>':'')+
+      '<button role="menuitem" onclick="fmMore(fmShowShares)">🔗 Share</button>'+
+      '<button role="menuitem" onclick="fmMore(fmShowDetails)">⚙ Details</button>'+
+      '<button role="menuitem" onclick="fmMore(fmToggleEdit)">✏️ Edit pins</button>'+
+      '<button role="menuitem" class="fm-more-danger" onclick="fmMore(fmDeleteMap)">🗑 Delete map</button></div>';
+  }
+  return '<div class="fm-bar"><button class="fm-bar-btn" aria-label="Back to all floor plans" onclick="fmBackToList()">←</button><div class="fm-bar-title">'+jsEsc(m.name)+'</div>'+right+'</div>'+
+    (fm.editing?'<div class="fm-edit-hint">'+(fm.placeLabel?'Tap the plan where <b>'+jsEsc(fm.placeLabel)+'</b> goes.':'Tap the plan to add a pin · drag a pin to move it · tap a pin to renumber or delete it.')+'</div>':'')+menu;
+}
+// Swipe the sheet's top edge up or down.
+(function(){
+  let y0=null;
+  document.addEventListener('touchstart',function(e){ const h=e.target.closest&&e.target.closest('.fm-sheet-hd'); y0=(h&&e.touches.length===1)?e.touches[0].clientY:null; },{passive:true});
+  document.addEventListener('touchend',function(e){ if(y0==null) return; const t=e.changedTouches&&e.changedTouches[0]; const dy=t?t.clientY-y0:0; y0=null; if(Math.abs(dy)<28) return; fmSheetSet(dy<0?'open':'peek'); },{passive:true});
+})();
+// Rotating or resizing: switch layout if it changed, otherwise just let the map re-measure.
+window.addEventListener('resize',function(){
+  if(typeof fm==='undefined'||fm.mode!=='map'||!fm.map) return;
+  if(fmPhone()!==!!fm.ph){ fmPaint(); return; }
+  if(fm.lmap) fmRefit(true);
+});
+
 function fmPaint(){
   const root=fmRoot(); if(!root) return;
+  const bd=document.getElementById('fm-modal-backdrop');
+  const reopen=(bd&&bd.classList.contains('open')&&fm.mode==='map'&&fm.lastLabel!=null)? fm.lastLabel : null; // the repaint replaces the popup's container too
   fmTeardownMap(); // the repaint replaces the map's container, so drop the old Leaflet instance
-  if(fm.mode==='new') return fmPaintNew(root);
-  if(fm.mode==='batch') return fmPaintBatch(root);
-  if(fm.mode==='map') return fmPaintMap(root);
-  fmPaintList(root);
+  fm.ph=fmPhone();
+  if(fm.mode==='new') fmPaintNew(root);
+  else if(fm.mode==='batch') fmPaintBatch(root);
+  else if(fm.mode==='map') fmPaintMap(root);
+  else fmPaintList(root);
+  fmSyncImmersive();
+  if(reopen!=null&&fm.mode==='map'&&fm.map) setTimeout(()=>{ if(document.getElementById('fm-modal')) fmShowDetail(reopen,fmRowFor(reopen)); },0);
 }
 
 // ── List ──
@@ -3377,7 +3582,8 @@ async function fmLoadFloors(tok){
   if(fm.openToken!==tok||fm.floors!==floors) return;
   fmRenderFloors();
 }
-function fmRenderFloors(){
+function fmRenderFloors(){ fmRenderFloorsRaw(); if(fm.ph){ fmSyncTopH(); fmRefit(); } } // the strip above the plan changes height, so the plan is fitted again
+function fmRenderFloorsRaw(){
   const el=document.getElementById('fm-floors'); if(!el) return;
   const fl=fm.floors; if(!fl||fl.length<2){ el.innerHTML=''; return; }
   const got=fl.filter(f=>f.prog&&f.prog.total), done=got.reduce((a,f)=>a+f.prog.done,0), total=got.reduce((a,f)=>a+f.prog.total,0);
@@ -4019,12 +4225,14 @@ async function fmBatchSave(){
 // ── Map view ──
 function fmTeardownMap(){
   fmStopScan(); // a repaint / leaving the map must never leave the camera running
+  if(fm.lmap&&fm.userMoved&&fm.mode==='map'&&fm.map){ try{ fm.viewKeep={id:fm.map.id,c:fm.lmap.getCenter(),z:fm.lmap.getZoom()}; }catch(e){} }
   if(fm.lmap){ try{ fm.lmap.remove(); }catch(e){} fm.lmap=null; }
   fm.markers=[]; fm.routeLayer=null;
   if(fm.mode!=='map' && fm.imgUrl){ URL.revokeObjectURL(fm.imgUrl); fm.imgUrl=null; }
 }
 async function fmOpenMap(id){
   fmTeardownMap(); if(fm.imgUrl){ URL.revokeObjectURL(fm.imgUrl); fm.imgUrl=null; }
+  fm.sheetState='peek'; fm.moreOpen=false;
   fm.mode='map'; fm.map=null; fm.sheet=null; fm.sheetError=''; fm.rowIndex=null; fm.editing=false; fm.dirty=false; fm.query=''; fm.placeLabel=null; fm.act=null; fm.techFilter=''; fm.statusFilter='';
   fm.offline=false; fm.cachedAt=null; fm.refreshing=false; fm.refreshError=''; fm.floors=null;
   fm.loading=true; fm.error=''; fmPaint();
@@ -4104,7 +4312,8 @@ async function fmRefreshOpen(id,tok,cached){
     fmRenderBanner();
   }
 }
-function fmRenderBanner(){
+function fmRenderBanner(){ fmRenderBannerRaw(); if(fm.ph){ fmSyncTopH(); fmRefit(); } } // the strip above the plan changes height, so the plan is fitted again
+function fmRenderBannerRaw(){
   const el=document.getElementById('fm-banner'); if(!el) return;
   const t=fm.cachedAt? new Date(fm.cachedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '';
   let h='';
@@ -4132,10 +4341,10 @@ function fmPaintMap(root){
     return;
   }
   root.innerHTML=
-    '<div class="fm-toolbar" id="fm-toolbar"></div>'+
+    '<div class="fm-top" id="fm-top"><div class="fm-toolbar" id="fm-toolbar"></div>'+
     '<div class="js-outbox-bar" id="fm-outbox-bar" style="display:none"></div>'+
     '<div id="fm-floors"></div>'+
-    '<div id="fm-banner"></div>'+
+    '<div id="fm-banner"></div></div>'+
     `<div class="fm-layout"><div class="fm-map${fm.editing?' fm-editing':''}" id="fm-leaflet"></div><aside class="fm-side" id="fm-side"></aside></div>`+
     '<div class="js-modal-backdrop" id="fm-modal-backdrop" onclick="if(event.target===this)fmCloseDetail()"><div class="js-modal" id="fm-modal"></div></div>';
   fmRenderBanner(); fmRenderFloors(); fmRenderToolbar(); fmRenderSide(); fmInitLeaflet();
@@ -4144,6 +4353,7 @@ function fmPaintMap(root){
 function fmRenderToolbar(){
   const el=document.getElementById('fm-toolbar'); if(!el) return;
   const m=fm.map;
+  if(fm.ph){ el.innerHTML=fmPhoneBarHtml(); fmSyncTopH(); return; }
   el.innerHTML=
     '<button class="btn btn-sm" onclick="fmBackToList()">← All floor plans</button>'+
     `<h2 class="fm-title" style="flex:1;min-width:180px">${jsEsc(m.name)}</h2>`+
@@ -4193,10 +4403,11 @@ function fmNextOpenIndex(){
 }
 function fmGoNext(){
   const i=fmNextOpenIndex(); if(i<0) return;
+  if(fm.ph) fmSheetSet('peek');
   if(fm.techFilter||fm.statusFilter){ fm.techFilter=''; fm.statusFilter=''; fmDrawPins(); fmRenderSide(); } // make sure the next desk's pin is on screen
   fmCloseDetail();
   const p=fm.map.pins[i];
-  if(fm.lmap) fm.lmap.flyTo(fmLatLng(p), Math.max(fm.lmap.getZoom(), fm.lmap.getMinZoom()+3), {duration:.5});
+  if(fm.lmap) fmFly(fmLatLng(p), Math.max(fm.lmap.getZoom(), fm.lmap.getMinZoom()+3), {duration:.5});
   fmOpenPin(i);
 }
 async function fmInitLeaflet(){
@@ -4208,15 +4419,21 @@ async function fmInitLeaflet(){
   const lm=L.map(host,{crs:L.CRS.Simple, minZoom:-6, maxZoom:3, zoomSnap:0.25, zoomDelta:0.5, attributionControl:false});
   L.imageOverlay(fm.imgUrl,bounds).addTo(lm);
   lm.invalidateSize(); // measure the container now that it's in the page, so the first fit is centered
-  lm.fitBounds(bounds);
+  lm.fitBounds(bounds,fmFitOpts());
   lm.setMinZoom(lm.getZoom()-1);
-  lm.setMaxBounds(L.latLngBounds(bounds).pad(0.25));
+  lm.setMaxBounds(L.latLngBounds(bounds).pad(fm.ph?1:0.25)); // more room to pan on a phone, so the plan can sit centered in the part the bar and sheet leave free
   // A click that just dismisses an open pin popup must not also drop a new pin.
   lm.on('preclick', ()=>{ fm.popupWasOpen=!!(fm.popup && lm.hasLayer(fm.popup)); });
   lm.on('click', fmMapClick);
+  lm.on('click', ()=>{ if(fm.moreOpen){ fm.moreOpen=false; fmRenderToolbar(); } });
+  fm.userMoved=false; lm.on('movestart zoomstart',()=>{ if(!fm.fitting) fm.userMoved=true; });
+  const vk=fm.viewKeep; fm.viewKeep=null;
+  if(vk&&vk.id===fm.map.id){ lm.setView(vk.c,vk.z,{animate:false}); fm.userMoved=true; } // same plan redrawn: stay where the person was looking
+  const syncFar=()=>{ host.classList.toggle('fm-far', !!fm.ph && lm.getZoom()<lm.getMinZoom()+1.75); };
+  lm.on('zoomend',syncFar); syncFar();
   fm.lmap=lm; fmDrawPins();
   // Re-fit once layout settles (fonts/scrollbars can change the container's size after first paint).
-  setTimeout(()=>{ if(fm.lmap===lm){ lm.invalidateSize(); lm.fitBounds(bounds); } },80);
+  setTimeout(()=>{ if(fm.lmap===lm){ fmRefit(false); syncFar(); } },80);
 }
 function fmLatLng(p){ const W=fm.map.imgW, H=fm.map.imgH; return [H-p.y*H, p.x*W]; }
 function fmDrawPins(){
@@ -4279,6 +4496,7 @@ function fmDrawRoute(){
 }
 function fmRenderSide(){
   const el=document.getElementById('fm-side'); if(!el) return;
+  const keepScroll=fm.ph? ((el.querySelector('.fm-sheet-body')||{}).scrollTop||0) : el.scrollTop;
   const s=fm.sheet, idk=s&&jsIdent(s), pins=fm.map.pins;
   const pinCount={}; pins.forEach(p=>{ const n=fmNorm(p.label); if(n) pinCount[n]=(pinCount[n]||0)+1; });
   const tally={done:0,todo:0,flag:0,nomatch:0}; pins.forEach(p=>tally[fmPinState(p)]++);
@@ -4289,8 +4507,9 @@ function fmRenderSide(){
   const rowBtn=(r,placed)=>{ const label=String(r[idk]).trim();
     return `<button class="fm-row${fm.placeLabel===label?' placing':''}" data-l="${jsEsc(label)}" onclick="fmFocusLabel(this.dataset.l)">`+
       `<span class="fm-dot fm-dot-${placed?fmRowState(r):'unplaced'}"></span>${jsEsc(label)}${placed?'':'<small>not on map</small>'}</button>`; };
-  el.innerHTML=
-    `<input class="fm-input" type="search" placeholder="Find a desk…" value="${jsEsc(fm.query)}" oninput="fm.query=this.value;fmRenderSide();fmRefocusSideSearch()">`+
+  const searchHtml=`<input class="fm-input" type="search" placeholder="Find a desk…" value="${jsEsc(fm.query)}"${fm.ph?' onpointerdown="fmOpenSearch(event,this)" onfocus="fmSheetSet(\'open\')"':''} oninput="fm.query=this.value;fmRenderSide();fmRefocusSideSearch()">`;
+  if(fm.ph) el.className='fm-side fm-sheet fm-sheet-'+(fm.sheetState||'peek');
+  el.innerHTML=(fm.ph? '<div class="fm-sheet-hd"><button class="fm-grab" aria-label="Show or hide the desk list" onclick="fmSheetToggle()"><span></span></button>'+fmProgressHtml()+searchHtml+'</div><div class="fm-sheet-body">' : searchHtml)+
     ((fm.act&&fm.act.techs.length&&!fm.editing)?
       `<select class="fm-input" style="margin-top:8px" onchange="fmSetTech(this.value)"><option value="">All techs</option>`+
         fm.act.techs.map(t=>`<option value="${jsEsc(t.uk)}"${t.uk===fm.techFilter?' selected':''}>${jsEsc(t.name)} (${t.desks} desk${t.desks===1?'':'s'})</option>`).join('')+'</select>'+
@@ -4305,16 +4524,18 @@ function fmRenderSide(){
     (fmStatusActive()? `<div class="fm-muted" style="font-size:12px;margin-bottom:4px">Showing only ${fmStatusActive()==='todo'?'open':fmStatusActive()==='flag'?'flagged':'done'} desks. Tap the same chip to show all.</div>` : '')+
     (offMap.length? `<h3>Not on map (${offMap.length})</h3>`+offMap.map(r=>rowBtn(r,false)).join('') : '')+
     (orphans.length? `<h3>Pins with no matching row (${orphans.length})</h3>`+orphans.map(p=>`<button class="fm-row" data-l="${jsEsc(p.label)}" onclick="fmFocusLabel(this.dataset.l)"><span class="fm-dot fm-dot-nomatch"></span>${jsEsc(p.label||'?')}</button>`).join('') : '')+
-    `<h3>On map (${onMap.length})</h3>`+(onMap.length? onMap.map(r=>rowBtn(r,true)).join('') : '<div class="fm-muted">None yet.</div>');
+    `<h3>On map (${onMap.length})</h3>`+(onMap.length? onMap.map(r=>rowBtn(r,true)).join('') : '<div class="fm-muted">None yet.</div>')+(fm.ph?'</div>':'');
+  if(keepScroll){ const sb=fm.ph?el.querySelector('.fm-sheet-body'):el; if(sb) sb.scrollTop=keepScroll; } // a tick or a background refresh must not jump the list back to the top
 }
 function fmRefocusSideSearch(){ const i=document.querySelector('#fm-side input'); if(i){ i.focus(); const v=i.value; i.setSelectionRange(v.length,v.length); } }
 function fmFocusLabel(label){
+  if(fm.ph) fmSheetSet('peek');
   const n=fmNorm(label), i=fm.map.pins.findIndex(p=>fmNorm(p.label)===n);
   if(i<0){
     if(fm.editing){ fm.placeLabel=label; fmRenderToolbar(); fmRenderSide(); return; }
     fmShowDetail(label, fmRowFor(label)); return;
   }
-  if(fm.lmap) fm.lmap.flyTo(fmLatLng(fm.map.pins[i]), Math.max(fm.lmap.getZoom(), fm.lmap.getMinZoom()+3), {duration:.5});
+  if(fm.lmap) fmFly(fmLatLng(fm.map.pins[i]), Math.max(fm.lmap.getZoom(), fm.lmap.getMinZoom()+3), {duration:.5});
   if(fm.editing) fmEditPin(i); else fmOpenPin(i);
 }
 function fmMapClick(e){
@@ -4329,7 +4550,7 @@ function fmMapClick(e){
 function fmEditPin(i){
   const p=fm.map.pins[i]; if(!p||!fm.lmap) return;
   const ids=fmSheetIdentifiers(fm.sheet);
-  fm.popup=fm.L.popup({minWidth:190, autoPan:true}).setLatLng(fmLatLng(p)).setContent(
+  fm.popup=fm.L.popup(Object.assign({minWidth:190, autoPan:true}, fm.ph?(function(){ const o=fmFitOpts(); return {autoPanPaddingTopLeft:o.paddingTopLeft||[10,10], autoPanPaddingBottomRight:o.paddingBottomRight||[10,10]}; })():{})).setLatLng(fmLatLng(p)).setContent(
     `<div class="fm-pop"><input id="fm-pop-input" value="${jsEsc(p.label)}" placeholder="Desk #" list="fm-ids-map">`+
     `<datalist id="fm-ids-map">${ids.map(v=>`<option value="${jsEsc(v)}">`).join('')}</datalist>`+
     `<div class="fm-pop-btns"><button class="btn btn-sm btn-primary" onclick="fmPopSave(${i})">Save</button><button class="btn btn-sm btn-danger" onclick="fmPopDelete(${i})">Delete</button></div></div>`
@@ -4522,7 +4743,7 @@ function fmScanGo(i){
   fmStopScan(); fmCloseDetail();
   if(fm.techFilter||fm.statusFilter){ fm.techFilter=''; fm.statusFilter=''; fmDrawPins(); fmRenderSide(); } // make sure the desk's pin is on screen
   const p=fm.map.pins[i];
-  if(fm.lmap) fm.lmap.flyTo(fmLatLng(p), Math.max(fm.lmap.getZoom(), fm.lmap.getMinZoom()+3), {duration:.5});
+  if(fm.lmap) fmFly(fmLatLng(p), Math.max(fm.lmap.getZoom(), fm.lmap.getMinZoom()+3), {duration:.5});
   fmOpenPin(i);
 }
 function fmScanTyped(){
@@ -4793,6 +5014,7 @@ function fmShowDetail(label, r){
     `<div class="js-modal-head"><div class="js-modal-title">${jsEsc(label||'?')}</div><button class="js-modal-close" onclick="fmCloseDetail()" aria-label="Close">&times;</button></div>`+
     `<div class="js-modal-body">${body}</div>`;
   document.getElementById('fm-modal-backdrop').classList.add('open');
+  if(fm.ph){ if(fm.moreOpen){ fm.moreOpen=false; fmRenderToolbar(); } setTimeout(()=>fmRevealPin(label),fm.flying?650:40); }
 }
 function fmCloseDetail(){
   fmStopScan(); // closing any popup also turns the camera off
@@ -9497,6 +9719,7 @@ function enterPlanningTab(){
   document.querySelectorAll('.tab').forEach(function(t){ t.classList.remove('active'); });
   var view=document.getElementById('view-planning'); if(view) view.classList.add('active');
   var tab=document.getElementById('tab-planning'); if(tab) tab.classList.add('active');
+  document.body.setAttribute('data-tab','planning'); scrollTabIntoView(tab);
 }
 
 // The job popup's "🗺️ Floor plan" button (Project Planners, like the Floor Plans sub-tab).
