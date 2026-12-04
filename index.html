@@ -1275,7 +1275,6 @@ if('serviceWorker' in navigator){
   </div>
   <span class="hdr-name">Team Availability</span>
   <div class="hdr-right">
-    <button class="hdr-gear" id="help-btn" onclick="openHelp(event)" title="Help and tips" aria-label="Help and tips" style="font-weight:700;font-size:15px">?</button>
     <button class="hdr-gear" id="sr-btn" onclick="openSearch(event)" title="Search (Ctrl+K)" aria-label="Search">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
@@ -1307,6 +1306,10 @@ if('serviceWorker' in navigator){
       <a class="info-link" href="#" onclick="openTeamContacts(event); return false;">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.5" cy="8" r="3" stroke="currentColor" stroke-width="1.7"/><path d="M21 19v-1a4 4 0 00-3-3.85M16.5 5.15A3 3 0 0117 11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>Team contacts<span class="il-sub">Crew phone numbers</span></span>
+      </a>
+      <a class="info-link" href="#" onclick="document.getElementById('info-menu').classList.remove('open'); openHelp(event); return false;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M9.6 9.6a2.4 2.4 0 114 1.8c-.8.6-1.6 1.1-1.6 2.2M12 16.9v.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Help and tips<span class="il-sub">How the site works</span></span>
       </a>
     </div>
     <button class="hdr-gear" id="settings-gear" onclick="toggleSettingsMenu(event)" title="Settings" aria-label="Settings">
@@ -10279,7 +10282,7 @@ function mwPaint(){
 
 // ── Tips and the welcome tour ──────────────────────────────────────────────────────────────────────────────
 // A short tip card under the tab bar the first time someone opens a tab, a welcome tour the first time someone
-// signs in, and a ? button that brings both back. What was already seen is kept in this browser only (a
+// signs in, and Help and tips (in the ⓘ menu) that brings both back. What was already seen is kept in this browser only (a
 // convenience; nothing is stored on the server).
 const TIP_LIB={
   tech:{who:'all',title:'Your availability',items:[
@@ -10311,7 +10314,7 @@ function tipShow(id){
 function tipDismiss(id){ const o=tipStore(); o[id]=1; tipSave(o); const slot=document.getElementById('tip-slot'); if(slot) slot.innerHTML=''; }
 function tourSteps(){
   const s=[
-    {t:'Welcome to the crew site',b:['This is where the crew calendar, your availability and your job alerts live.','A short tour: four quick stops. You can bring it back any time with the ? button at the top.']},
+    {t:'Welcome to the crew site',b:['This is where the crew calendar, your availability and your job alerts live.','A short tour: four quick stops. You can bring it back any time from the ⓘ menu at the top (Help and tips).']},
     {t:'Your availability',b:['Everything is open by default. Mark the times you can\'t work and add a note for a day if you want to say why.','Save a standing default week and it fills in the weeks you haven\'t touched.']},
     {t:'Your jobs',b:['The Crew calendar shows every job. Open one to see the crew and the details.','Open a job to start its daily report. "My week" on the availability tab adds up your hours and drive times.']},
     {t:'Alerts and swaps',b:['The bell tells you when you\'re added to a job or one of yours changes. Installed on your phone, it can notify you too.','If you can\'t make a job, "Ask someone to cover" sends it to another tech; a manager approves it.']}
