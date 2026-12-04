@@ -23,9 +23,8 @@ app.http('workload', {
       const dispatch = getContainer('dispatch'), avail = getContainer('availability');
       const state = await W.readState(dispatch);
       const [people, defaults] = await Promise.all([W.activePeople(dispatch, state), W.readDefaults(avail)]);
-      const dates = W.weekDates(week);
-      const [entries, logs] = await Promise.all([W.readWeekEntries(avail, week, defaults), W.readLogs(dispatch, dates[0], dates[6])]);
-      const out = W.buildWorkload({ weekKey: week, jobs: state.jobs || [], people, entries, logs });
+      const entries = await W.readWeekEntries(avail, week, defaults);
+      const out = W.buildWorkload({ weekKey: week, jobs: state.jobs || [], people, entries });
       // Back-to-back jobs at different sites: can they get from one to the next? (cached; budgeted; skipped without a Maps key)
       out.travel = await geo.annotateTravel(dispatch, out, new Map((state.jobs || []).map((j) => [j.id, j.address || ''])), geo.newBudget()).catch(() => ({ enabled: geo.enabled(), partial: true }));
       return { jsonBody: out };

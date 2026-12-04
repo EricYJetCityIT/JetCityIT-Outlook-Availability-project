@@ -6,7 +6,6 @@ const { checkRateLimit } = require('../lib/ratelimit');
 const { sendMail } = require('../lib/graph');
 const { audit } = require('../lib/audit');
 const { jobDay, pacificToday, dayLabel } = require('../lib/jobAlerts');
-const { normNameKey } = require('../lib/nameKey');
 
 // Customer job status link.
 //
@@ -16,7 +15,7 @@ const { normNameKey } = require('../lib/nameKey');
 // or Referer headers, and the page sends it back in the X-Share-Token header.
 //
 // What the customer sees is deliberately small: the project name, the date and arrival time, where the visit stands
-// (scheduled / crew on site / complete / rescheduled / cancelled) and the first names of the crew. Never an address,
+// (scheduled / today / complete / rescheduled / cancelled) and the first names of the crew. Never an address,
 // phone number, notes, times worked, photos, or anything about other jobs.
 //
 //   jobshare:<token>  { jobId, project, createdAt, createdBy, expiresAt, revokedAt?, openCount, lastOpenedAt }
@@ -73,23 +72,16 @@ function expiryFor(job, now = new Date()) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// What the customer sees. A plain function of the job and the crew's job-day records (so it can be checked on its own).
-//   logs: [{ name, date, checkIn, checkOut }]   today: 'YYYY-MM-DD' (Pacific)
-function customerView(job, logs, today = pacificToday(), now = new Date()) {
+// What the customer sees. A plain function of the job (so it can be checked on its own).
+//   today: 'YYYY-MM-DD' (Pacific)
+function customerView(job, today = pacificToday(), now = new Date()) {
   const day = jobDay(job.date);
   const crew = crewOf(job);
-  const mine = (logs || []).filter((l) => !l.date || jobDay(l.date) === day);
-  const ins = mine.filter((l) => l.checkIn);
-  const allOut = crew.length > 0 && crew.every((n) => mine.some((l) => normNameKey(l.name) === normNameKey(n) && l.checkOut));
   let stage, headline, detail = '';
   if (job.cancelled || job.status === 'Cancelled') { stage = 'cancelled'; headline = 'This visit has been cancelled'; detail = 'Jet City IT will be in touch about next steps.'; }
   else if (job.status === 'Postponed') { stage = 'postponed'; headline = 'This visit is being rescheduled'; detail = 'Jet City IT will confirm the new date with you.'; }
-  else if (job.status === 'Complete' || (day && day < today) || (day === today && allOut)) { stage = 'complete'; headline = 'The visit is complete'; detail = 'Thank you for choosing Jet City IT.'; }
-  else if (day === today && ins.length) {
-    stage = 'onsite'; headline = 'The crew is on site';
-    const t = ins.map((l) => Date.parse(l.checkIn)).filter(Number.isFinite).sort((a, b) => a - b)[0];
-    if (t) detail = `Arrived ${new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' })}.`;
-  } else if (day === today) { stage = 'today'; headline = 'The crew is scheduled for today'; detail = job.startTime ? `Arrival time: ${job.startTime}.` : ''; }
+  else if (job.status === 'Complete' || (day && day < today)) { stage = 'complete'; headline = 'The visit is complete'; detail = 'Thank you for choosing Jet City IT.'; }
+  else if (day === today) { stage = 'today'; headline = 'The crew is scheduled for today'; detail = job.startTime ? `Arrival time: ${job.startTime}.` : ''; }
   else { stage = 'scheduled'; headline = 'The visit is scheduled'; detail = job.startTime ? `Arrival time: ${job.startTime}.` : ''; }
   return {
     stage, headline, detail,
@@ -144,7 +136,7 @@ app.http('jobShare', {
         const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0F1724;max-width:560px">
 <p>Hello,</p><p>Here is the status page for your upcoming Jet City IT visit: <b>${esc(job.project)}</b>${when ? `, ${esc(when)}` : ''}.</p>
 <p><a href="${esc(linkOf(token))}">Open the visit status page</a></p>
-<p style="color:#667;font-size:12.5px">It shows the arrival time, who is coming, and when the crew is on site. No sign-in needed.</p></div>`;
+<p style="color:#667;font-size:12.5px">It shows the arrival time and who is coming. No sign-in needed.</p></div>`;
         try { await sendMail({ from: user.upn, to: email, subject: `Your Jet City IT visit: ${clean(job.project, 80)}`, html }); emailed = true; }
         catch (e) { emailError = 'The link was made, but the email could not be sent. Copy the link and send it yourself.'; context.log(`jobshare: email failed (${String((e && e.message) || e).slice(0, 100)})`); }
       }
@@ -176,16 +168,13 @@ app.http('jobStatusPublic', {
       const st = stateOf(sh, job);
       if (st !== 'active') return { status: 410, jsonBody: { error: st === 'revoked' ? 'This link has been turned off. Ask Jet City IT for a new one.' : 'This link has expired. Ask Jet City IT for a new one.' } };
       if (!job) return { status: 404, jsonBody: { error: 'This visit is no longer on the schedule. Please contact Jet City IT.' } };
-      const { resources } = await container.items
-        .query({ query: 'SELECT c.name, c.date, c.checkIn, c.checkOut FROM c WHERE STARTSWITH(c.id, @p)', parameters: [{ name: '@p', value: `jobday:${sh.jobId}:` }] })
-        .fetchAll();
       // The page re-asks every minute while it is open (X-Share-Poll); only a real visit counts as an "open".
       if (request.headers.get('x-share-poll') !== '1') {
         sh.openCount = (sh.openCount || 0) + 1; sh.lastOpenedAt = new Date().toISOString();
         // Best effort, and only if nobody changed the link since it was read: a plain overwrite here could undo a "turn off".
         container.item(sh.id, sh.id).replace(sh, sh._etag ? { accessCondition: { type: 'IfMatch', condition: sh._etag } } : undefined).catch(() => {});
       }
-      return { jsonBody: customerView(job, resources), headers: { 'Cache-Control': 'no-store' } };
+      return { jsonBody: customerView(job), headers: { 'Cache-Control': 'no-store' } };
     } catch (e) {
       try { context.error(e); } catch (_) { /* ignore */ }
       return { status: 500, jsonBody: { error: 'Something went wrong. Please try again.' } };

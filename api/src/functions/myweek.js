@@ -32,21 +32,17 @@ app.http('myweek', {
       const jobs = state.jobs || [];
       const dates = W.weekDates(week);
       const defaults = await W.readDefaults(avail);
-      const [entries, logs] = await Promise.all([W.readWeekEntries(avail, week, defaults), W.readLogs(dispatch, dates[0], dates[6])]);
-      const wl = W.buildWorkload({
-        weekKey: week, jobs, people: [mine],
-        entries: entries.filter((e) => normNameKey(e.name) === key),
-        logs: logs.filter((l) => normNameKey(l.name) === key),
-      });
+      const entries = await W.readWeekEntries(avail, week, defaults);
+      const wl = W.buildWorkload({ weekKey: week, jobs, people: [mine], entries: entries.filter((e) => normNameKey(e.name) === key) });
       const travel = await geo.annotateTravel(dispatch, wl, new Map(jobs.map((j) => [j.id, j.address || ''])), geo.newBudget({ calls: 12, ms: 5000 })).catch(() => ({ enabled: geo.enabled(), partial: true }));
       const t = wl.techs[0];
       const byId = new Map(jobs.map((j) => [j.id, j]));
       return {
         jsonBody: {
           onRoster: true, weekKey: week, name: mine, dates, thresholds: wl.thresholds, travel,
-          totalHours: t.totalHours, actualHours: t.actualHours, jobCount: t.jobCount, availableHours: t.availableHours, submitted: t.submitted, flags: t.flags,
+          totalHours: t.totalHours, jobCount: t.jobCount, availableHours: t.availableHours, submitted: t.submitted, flags: t.flags,
           days: t.days.map((d) => ({
-            date: d.date, hours: d.hours, actualHours: d.actualHours, availableHours: d.availableHours, travel: d.travel || [],
+            date: d.date, hours: d.hours, availableHours: d.availableHours, travel: d.travel || [],
             jobs: d.jobs.map((x) => {
               const j = byId.get(x.id) || {};
               return {

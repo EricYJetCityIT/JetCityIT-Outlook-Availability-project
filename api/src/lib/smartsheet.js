@@ -344,22 +344,6 @@ async function updateJobStatus(rowId, statusColumnId, status) {
   return res.json();
 }
 
-// Moves a job's Status to In Progress, but only if the row's Status in Smartsheet RIGHT NOW is blank or Not Started,
-// so a manager's Complete / Postponed / Cancelled is never overwritten by a tech's check-in. Reads the live sheet
-// (not the site's copy, which can be minutes old). Returns true when it wrote.
-async function startJobIfNotStarted(rowId) {
-  const sheet = await fetchSheet();
-  const { COLUMNS } = resolveColumns(sheet);
-  const row = (sheet.rows || []).find((r) => String(r.id) === String(rowId));
-  if (!row) return false;
-  const cell = row.cells.find((c) => c.columnId === COLUMNS.status.id);
-  const cur = cellText(cell);
-  if (cur && cur !== 'Not Started') return false;
-  await updateJobStatus(rowId, COLUMNS.status.id, 'In Progress');
-  return true;
-}
-
-
 // Checks/unchecks the "Proj Rpt Rec'd" checkbox on one job row — the app's
 // "Mark report complete" button in the Project-reports popup (editors only,
 // enforced at the endpoint). A CHECKBOX column: true checks it, false clears it.
@@ -1331,7 +1315,6 @@ module.exports = {
   updateJobCrew,
   updateJobNotes,
   updateJobStatus,
-  startJobIfNotStarted,
   updateReportReceived,
   updateJobFields,
   deleteJobRow,

@@ -89,14 +89,13 @@ const slotSet = (entry, dayIdx) => new Set(((entry && entry.slots && entry.slots
 //   jobs:      the calendar's jobs (any dates)
 //   people:    active roster names
 //   entries:   availability entries for this week [{ name, slots:[7 arrays of unavailable slot numbers], fromDefault? }]
-//   logs:      job-day records [{ name, date, checkIn, checkOut }] (optional; adds actual hours)
-function buildWorkload({ weekKey, jobs, people, entries, logs }) {
+function buildWorkload({ weekKey, jobs, people, entries }) {
   const dates = weekDates(weekKey);
   const dayIdx = new Map(dates.map((d, i) => [d, i]));
   const findEntry = entryFinder(entries);
   const techs = new Map(people.map((name) => [name, {
-    name, jobCount: 0, totalHours: 0, actualHours: 0, daysWorked: 0, availableHours: null, submitted: false, fromDefault: false,
-    days: dates.map((date) => ({ date, hours: 0, actualHours: 0, jobs: [], overlaps: [], unavailableClash: [] })), flags: [],
+    name, jobCount: 0, totalHours: 0, daysWorked: 0, availableHours: null, submitted: false, fromDefault: false,
+    days: dates.map((date) => ({ date, hours: 0, jobs: [], overlaps: [], unavailableClash: [] })), flags: [],
   }]));
 
   const weekJobs = (jobs || []).filter((j) => !j.cancelled && dayIdx.has(jobDay(j.date)));
@@ -139,17 +138,7 @@ function buildWorkload({ weekKey, jobs, people, entries, logs }) {
     t.availableHours = entry ? round1(avail) : null;
   }
 
-  for (const l of logs || []) {
-    const i = dayIdx.get(String(l.date || '').slice(0, 10));
-    const t = [...techs.values()].find((x) => x.name === l.name || normNameKey(x.name) === normNameKey(l.name));
-    const ms = Date.parse(l.checkOut) - Date.parse(l.checkIn);
-    if (i == null || !t || !(ms > 0)) continue;
-    t.days[i].actualHours += ms / 3600000;
-  }
-
   for (const t of techs.values()) {
-    t.days.forEach((d) => { d.actualHours = round1(d.actualHours); });
-    t.actualHours = round1(t.days.reduce((n, d) => n + d.actualHours, 0));
     const flag = (kind, label, day) => t.flags.push({ kind, label, day: day == null ? null : dates[day] });
     if (t.totalHours > WEEK_HIGH) flag('overtime-high', `${t.totalHours} h this week`);
     else if (t.totalHours > WEEK_WARN) flag('overtime', `${t.totalHours} h this week`);
@@ -168,7 +157,7 @@ function buildWorkload({ weekKey, jobs, people, entries, logs }) {
   return {
     weekKey, dates, thresholds: THRESHOLDS, techs: list,
     summary: {
-      jobs: weekJobs.length, totalHours: round1(list.reduce((n, t) => n + t.totalHours, 0)), actualHours: round1(list.reduce((n, t) => n + t.actualHours, 0)),
+      jobs: weekJobs.length, totalHours: round1(list.reduce((n, t) => n + t.totalHours, 0)),
       overtime: count(['overtime', 'overtime-high']), doubleBooked: count(['double-booked']), unavailableClashes: count(['unavailable']), noAvailability: list.filter((t) => !t.submitted && t.jobCount).length,
     },
   };
@@ -242,15 +231,8 @@ async function readWeekEntries(availContainer, weekKey, defaults) {
   }
   return entries;
 }
-// Job-day records whose job date falls in [fromDay, toDay].
-async function readLogs(container, fromDay, toDay) {
-  const { resources } = await container.items
-    .query({ query: 'SELECT c.name, c.date, c.checkIn, c.checkOut FROM c WHERE STARTSWITH(c.id, @p) AND IS_DEFINED(c.checkOut)', parameters: [{ name: '@p', value: 'jobday:' }] })
-    .fetchAll();
-  return resources.filter((r) => { const d = jobDay(r.date); return d && d >= fromDay && d <= toDay; }).map((r) => ({ name: r.name, date: jobDay(r.date), checkIn: r.checkIn, checkOut: r.checkOut }));
-}
 
 module.exports = {
   THRESHOLDS, parseTimeOfDay, parseHours, addDays, weekDates, weekKeyOf, isWeekKey, crewOf,
-  buildWorkload, buildCapacity, readState, activePeople, readWeekEntries, readLogs, readDefaults, DEFAULT_PK,
+  buildWorkload, buildCapacity, readState, activePeople, readWeekEntries, readDefaults, DEFAULT_PK,
 };

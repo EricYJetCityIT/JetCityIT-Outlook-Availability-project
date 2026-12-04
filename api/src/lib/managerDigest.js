@@ -27,8 +27,6 @@ async function gather({ dispatch, avail, now = new Date() }) {
   const keys = Array.from({ length: 4 }, (_, i) => W.weekKeyOf(W.addDays(start, i * 7)));
   const entries = {};
   await Promise.all([prevKey, ...keys].map(async (k) => { entries[k] = await W.readWeekEntries(avail, k, defaults); }));
-  const lastDates = W.weekDates(prevKey);
-  const logs = await W.readLogs(dispatch, lastDates[0], lastDates[6]);
   const jobs = state.jobs || [];
   const today = pacificToday(now);
   const [open, swapRows] = await Promise.all([
@@ -37,9 +35,9 @@ async function gather({ dispatch, avail, now = new Date() }) {
   ]);
   return {
     thisKey, prevKey, nextKey, today, people, jobs,
-    last: W.buildWorkload({ weekKey: prevKey, jobs, people, entries: entries[prevKey], logs }),
-    thisWeek: W.buildWorkload({ weekKey: thisKey, jobs, people, entries: entries[thisKey], logs: [] }),
-    next: W.buildWorkload({ weekKey: nextKey, jobs, people, entries: entries[nextKey], logs: [] }),
+    last: W.buildWorkload({ weekKey: prevKey, jobs, people, entries: entries[prevKey] }),
+    thisWeek: W.buildWorkload({ weekKey: thisKey, jobs, people, entries: entries[thisKey] }),
+    next: W.buildWorkload({ weekKey: nextKey, jobs, people, entries: entries[nextKey] }),
     capacity: W.buildCapacity({ jobs, people, weeks: keys.map((weekKey) => ({ weekKey, entries: entries[weekKey] })) }),
     openFeedback: open,
     swapsToApprove: swapRows.filter((r) => isUpcoming(r.date, today)).length,
@@ -94,7 +92,7 @@ function buildDigest(d) {
     + d.capacity.map((c) => `<tr><td style="${tdl}">${esc(weekLabel(c.monday))}</td><td style="${td}">${n1(c.scheduledHours)}</td><td style="${td}">${n1(c.unfilledHours)}</td><td style="${td}">${n1(c.capacityHours)}${c.assumedTechs ? '*' : ''}</td><td style="${td}">${c.utilization == null ? '—' : Math.round(c.utilization * 100) + '%'} ${c.status === 'over' ? '<b style="color:#B42318">over</b>' : (c.status === 'tight' ? '<b style="color:#9A5B00">tight</b>' : '')}</td></tr>`).join('')
     + '</table><div style="color:#667;font-size:12px;margin-top:4px">* includes people who haven\'t submitted availability, counted as a standard week.</div>');
 
-  html += section('Last week', `<div>${n1(d.last.summary.totalHours)} h scheduled${d.last.summary.actualHours ? `, ${n1(d.last.summary.actualHours)} h logged on job-day check-ins` : ''}.</div>`
+  html += section('Last week', `<div>${n1(d.last.summary.totalHours)} h scheduled.</div>`
     + (missingReports.length ? list(missingReports.slice(0, MAX_LIST).map((r) => li(`Daily report missing: <b>${esc(r.project)}</b> · ${esc(r.when)}${r.crew ? ` (${esc(r.crew)})` : ''}`)).concat(more(missingReports.length))) : '<div>Every job has its daily report.</div>'));
 
   const nag = [];

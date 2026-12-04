@@ -25,7 +25,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-ap
 .eyebrow{font-size:12.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin:0 0 4px}
 h1{font-size:23px;line-height:1.25;margin:0 0 4px;font-weight:650;letter-spacing:-.2px;text-wrap:balance}
 .when{font-size:16px;color:var(--text2);margin:0 0 18px}
-.track{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 14px}
+.track{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:0 0 14px}
 .step{font-size:12.5px;color:var(--text3);text-align:center}
 .bar{height:6px;border-radius:3px;background:var(--surface2);margin-bottom:6px}
 .step.done .bar,.step.now .bar{background:var(--green)}
@@ -50,12 +50,12 @@ h2{font-size:13px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;
 (function(){
   var TOKEN=new URLSearchParams(location.hash.slice(1)).get('t')||'';
   var app=document.getElementById('app');
-  var STEPS=[['scheduled','Scheduled'],['onsite','On site'],['complete','Complete']];
+  var STEPS=[['scheduled','Scheduled'],['complete','Complete']];
   var timer=null;
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function brand(){return '<div class="brand"><img src="/logo.png" alt="Jet City IT"></div>';}
   function fail(msg){app.innerHTML=brand()+'<div class="card"><div class="center" style="padding:20px 6px">'+esc(msg)+'</div></div>';}
-  function stepIndex(stage){return stage==='complete'?2:(stage==='onsite'?1:0);}
+  function stepIndex(stage){return stage==='complete'?1:0;}
   function paint(d){
     var warn=d.stage==='postponed', bad=d.stage==='cancelled', normal=!warn&&!bad;
     var idx=stepIndex(d.stage);
