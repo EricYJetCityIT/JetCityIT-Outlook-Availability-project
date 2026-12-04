@@ -174,11 +174,6 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .mw-drive{font-size:12.5px;color:var(--text2);padding:2px 0 2px 10px;border-left:3px solid var(--border2);margin:3px 0}
 .mw-drive.late{border-color:var(--red);color:var(--red)}
 .mw-drive.tight{border-color:var(--warn);color:var(--warn)}
-.cl-box{margin:10px 0;border:1px dashed var(--border2);border-radius:var(--radius-sm);padding:10px 12px;font-size:13px;display:grid;gap:8px}
-.cl-url{width:100%;box-sizing:border-box;font-size:12.5px}
-.cl-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.cl-row input[type=email]{flex:1;min-width:150px}
-.cl-msg{font-size:12.5px;color:var(--text2)}
 .tip{display:flex;gap:12px;align-items:flex-start;margin:0 0 14px;padding:11px 14px;border:1px solid var(--border);border-left:4px solid var(--green);border-radius:var(--radius-sm);background:var(--surface);font-size:13.5px}
 .tip b{display:block;margin-bottom:2px}
 .tip ul{margin:4px 0 0;padding-left:18px;color:var(--text2)}
@@ -7181,68 +7176,6 @@ const JCITDispatch=(function(){
     });
   }
 
-  // ── Customer status link (job popup, editors). Server: api/src/functions/jobShare.js; page: jobstatus.html ──
-  let cl={jobId:'',share:null,loaded:false,busy:'',msg:'',email:'',seq:0,opened:null};
-  function clApi(method,id,body){
-    return getApiToken().then(function(token){
-      return fetch('/api/dispatch/jobs/'+encodeURIComponent(id)+'/share',{method:method,headers:Object.assign({'X-Jetcity-Authorization':'Bearer '+token},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});
-    }).then(async function(res){ let d=null; try{ d=await res.json(); }catch(_){} if(!res.ok) throw new Error((d&&d.error)||('Request failed ('+res.status+')')); return d; });
-  }
-  function clWhen(iso){ try{ return new Date(iso).toLocaleDateString('en-US',{month:'short',day:'numeric'}); }catch(_){ return ''; } }
-  function clOnOpen(j){
-    if(!document.getElementById('cl-box')) return;
-    if(cl.opened!==modal){ const same=cl.jobId===j.id; cl={jobId:j.id,share:null,loaded:false,busy:'',msg:'',email:same?cl.email:'',seq:cl.seq,opened:modal}; clLoad(j.id); }
-    clPaint();
-  }
-  async function clLoad(id){
-    const my=++cl.seq;
-    try{ const d=await clApi('GET',id); if(my!==cl.seq||cl.jobId!==id) return; cl.share=(d.shares||[])[0]||null; cl.loaded=true; }
-    catch(e){ if(my!==cl.seq||cl.jobId!==id) return; cl.msg=e.message||'Could not load the customer link'; cl.loaded=true; }
-    clPaint();
-  }
-  function clPaint(){
-    const box=document.getElementById('cl-box'); if(!box||box.getAttribute('data-job')!==cl.jobId) return;
-    if(!cl.loaded){ box.innerHTML='<div class="cl-msg">Loading the customer link…</div>'; return; }
-    const dis=cl.busy?' disabled':'';
-    let h='<div><b>Customer status link</b></div>';
-    if(cl.share){
-      h+='<input class="cl-url" id="cl-url" readonly value="'+esc(cl.share.url)+'" aria-label="Customer link"/>'
-        +'<div class="cl-row"><button class="btn btn-sm" data-dpact="cl-copy">Copy link</button><button class="btn btn-sm" data-dpact="cl-revoke"'+dis+'>Turn off</button><span class="cl-msg">Works until '+esc(clWhen(cl.share.expiresAt))+' · opened '+cl.share.openCount+(cl.share.openCount===1?' time':' times')+'</span></div>'
-        +'<div class="cl-row"><input type="email" id="cl-email" placeholder="Customer email" value="'+esc(cl.email)+'" maxlength="320"/><button class="btn btn-sm" data-dpact="cl-create" data-mail="1"'+dis+'>'+(cl.busy==='create'?'Sending…':'Email a new link')+'</button></div><div class="cl-msg">A new link replaces this one.</div>';
-    }else{
-      h+='<div class="cl-msg">A private page that shows the customer the arrival date, time and who is coming. No sign-in, no address or phone numbers.</div>'
-        +'<div class="cl-row"><input type="email" id="cl-email" placeholder="Customer email (optional)" value="'+esc(cl.email)+'" maxlength="320"/><button class="btn btn-sm btn-primary" data-dpact="cl-create" data-mail="1"'+dis+'>Create and email</button><button class="btn btn-sm" data-dpact="cl-create"'+dis+'>Link only</button></div>';
-    }
-    if(cl.msg) h+='<div class="cl-msg" role="status">'+esc(cl.msg)+'</div>';
-    box.innerHTML=h;
-  }
-  async function clCreate(mail){
-    if(cl.busy) return;
-    const id=cl.jobId, el=document.getElementById('cl-email'), email=mail?(el?el.value.trim():cl.email.trim()):'';
-    if(mail&&!email){ cl.msg='Enter the customer\'s email first.'; clPaint(); return; }
-    cl.busy='create'; cl.msg=''; clPaint();
-    try{
-      const d=await clApi('POST',id,email?{email:email}:{});
-      if(cl.jobId===id){ cl.share=d.share; cl.msg=email?(d.emailed?'Emailed to '+email+'.':(d.emailError||'The link was made.')):'Link created. Copy it to send.'; if(d.emailed) cl.email=''; }
-    }catch(e){ if(cl.jobId===id) cl.msg=e.message||'Could not create the link'; }
-    if(cl.jobId===id){ cl.busy=''; clPaint(); }
-  }
-  async function clRevoke(){
-    if(cl.busy||!confirm('Turn this link off? Anyone who has it will see that it has been turned off.')) return;
-    const id=cl.jobId; cl.busy='revoke'; cl.msg=''; clPaint();
-    try{ await clApi('DELETE',id); if(cl.jobId===id){ cl.share=null; cl.msg='The link is turned off.'; } }
-    catch(e){ if(cl.jobId===id) cl.msg=e.message||'Could not turn it off'; }
-    if(cl.jobId===id){ cl.busy=''; clPaint(); }
-  }
-  function clCopy(){
-    const el=document.getElementById('cl-url'); if(!el) return;
-    const done=function(){ cl.msg='Copied.'; clPaint(); };
-    try{ navigator.clipboard.writeText(el.value).then(done,function(){ el.select(); document.execCommand('copy'); done(); }); }
-    catch(_){ try{ el.select(); document.execCommand('copy'); done(); }catch(__){} }
-  }
-  document.addEventListener('input',function(ev){ if(ev.target&&ev.target.id==='cl-email') cl.email=ev.target.value; });
-
-
   // Everything on the calendar (any date) whose name, client, address, notes, status or crew matches every word typed.
   // Upcoming first (soonest first), then the past (latest first).
   async function searchAllJobs(q){
@@ -7863,7 +7796,6 @@ const JCITDispatch=(function(){
         return `<div class="dp-wk-job-line">📊 ${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name||'Smartsheet')} ↗</a>`:esc(s.name||'Smartsheet')}${es.fromPlan?' <span style="color:var(--text3);font-size:12px">(from project plan)</span>':''}</div>`; })()}
       <div class="dp-wk-job-line">👥 ${crewLine}</div>
       ${(currentUserIsEditor&&!j.cancelled)?`<div class="dp-wk-job-line">📌 <label for="dp-status" style="margin-right:6px">Status</label><select id="dp-status" data-id="${j.id}" style="width:auto"><option value=""${j.status?'':' selected'}>Scheduled</option>${['In Progress','Complete','Postponed'].map(x=>`<option${x===j.status?' selected':''}>${x}</option>`).join('')}</select> <span id="dp-status-msg" style="font-size:12px;color:var(--text3)"></span></div>`:''}
-      ${(currentUserIsEditor&&!j.cancelled)?`<div id="cl-box" class="cl-box" data-job="${j.id}"></div>`:''}
       ${j.poc?`<div class="dp-wk-job-line">☎ ${phoneLink(j.poc)}</div>`:''}
       ${isManagerView
         ? `<div class="dp-notes-edit-wrap">
@@ -7886,7 +7818,7 @@ const JCITDispatch=(function(){
     else if(modal.type==='assign') root.innerHTML=assignModal(modal.id);
     else if(modal.type==='roster') root.innerHTML=rosterModal();
     else if(modal.type==='data') root.innerHTML=dataModal();
-    else if(modal.type==='detail'){ root.innerHTML=detailModal(modal.job); clOnOpen(modal.job); }
+    else if(modal.type==='detail'){ root.innerHTML=detailModal(modal.job); }
     else if(modal.type==='swapask') root.innerHTML=swapAskModal(modal);
     else if(modal.type==='confirmdelete') root.innerHTML=confirmDeleteModal(modal.job);
   }
@@ -8148,9 +8080,6 @@ const JCITDispatch=(function(){
     if(act==='data'){ modal={type:'data'}; renderModalRoot(); return; }
     if(act==='data-export'){ const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const dl=document.createElement('a'); dl.href=URL.createObjectURL(blob); dl.download='jcit-dispatch-'+toISO(new Date())+'.json'; dl.click(); URL.revokeObjectURL(dl.href); return; }
     if(act==='attachment'){ e.preventDefault(); viewAttachment(el.getAttribute('data-att-id'),el.getAttribute('data-att-name'),el.getAttribute('data-att-mime')); return; }
-    if(act==='cl-create'){ clCreate(el.getAttribute('data-mail')==='1'); return; }
-    if(act==='cl-revoke'){ clRevoke(); return; }
-    if(act==='cl-copy'){ clCopy(); return; }
     if(act==='swap-ask'){ const j=jobById(el.getAttribute('data-id')); if(j){ modal={type:'swapask',id:j.id,to:'',note:'',msg:'',busy:false,done:false}; renderModalRoot(); } return; }
     if(act==='swap-pick'){ if(modal&&modal.type==='swapask'&&!modal.busy&&!modal.done){ const ta=document.getElementById('sw-note'); if(ta) modal.note=ta.value; modal.to=el.getAttribute('data-name'); modal.msg=''; renderModalRoot(); } return; }
     if(act==='swap-send'){ swapSend(); return; }
@@ -10141,7 +10070,7 @@ const TIP_LIB={
   manager:{who:'editor',title:'Manager view',items:[
     'Workload and Capacity show who is over their hours and whether the crew can cover the weeks ahead.',
     'Assigning someone warns you first if it would mean overtime, a double booking or a drive that does not fit.',
-    'Open any job to set its status or make a private status link for the customer.']}
+    'Open any job to set its status.']}
 };
 function tipAllowed(t){ return t.who==='all'||(t.who==='editor'&&currentUserIsEditor); }
 function tipKey(){ return 'jcit-tips-v1:'+((msalAccount&&msalAccount.username)||'x'); }
@@ -10164,7 +10093,7 @@ function tourSteps(){
     {t:'Your jobs',b:['The Crew calendar shows every job. Open one to see the crew and the details.','Open a job to start its daily report. "My week" on the availability tab adds up your hours and drive times.']},
     {t:'Alerts and swaps',b:['The bell tells you when you\'re added to a job or one of yours changes. Installed on your phone, it can notify you too.','If you can\'t make a job, "Ask someone to cover" sends it to another tech; a manager approves it.']}
   ];
-  if(currentUserIsEditor) s.push({t:'For managers',b:['Manager view has Workload and Capacity, plus Search (Ctrl+K) for anything.','Assigning crew warns you about overtime, double bookings and drives that do not fit. Open a job to set its status or make a status link for the customer.']});
+  if(currentUserIsEditor) s.push({t:'For managers',b:['Manager view has Workload and Capacity, plus Search (Ctrl+K) for anything.','Assigning crew warns you about overtime, double bookings and drives that do not fit. Open a job to set its status.']});
   return s;
 }
 const tour={i:0};

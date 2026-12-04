@@ -18,7 +18,6 @@ administer it.
 | **Overtime early warning** (`POST /api/workload/check` with `{jobId, lead, technicians}`; asked by the page before a crew change is saved). Compares each newly added person's week with and without the job and returns only what the change itself causes (overtime, a longer day, a double booking, a clash with time they marked unavailable, or a drive that does not fit). Reads other people's hours and availability, so **editors only**; the warning never blocks a save by itself (the person confirms). | **Editors only** |
 | **Drive times** (`api/src/lib/geo.js`; Azure Maps through the `AZURE_MAPS_KEY` app setting, off without it; `GET /api/travel/test` checks the key). Job addresses are sent to Azure Maps to be located and routed; results are cached in the `dispatch` container (`geo:` and `route:` documents) and every request has a call and time budget. Shown on Workload, My week and the overtime warning. `GET /api/travel/test` is **editors only**. | **Editors only** (the test); read through the pages above |
 | **Job status from the site** (the Status dropdown in the job popup, `PUT /api/dispatch/jobs/{id}/status`: Scheduled / In Progress / Complete / Postponed; Cancel stays its own button) | **Editors only** |
-| **Customer job status link** (`GET/POST/DELETE /api/dispatch/jobs/{id}/share`; job popup). A manager makes a private link for ONE job and can email it from their own mailbox to the customer; creating a new link turns the old one off. See "Customer job status links" below. | **Editors only** |
 | **Search** (the header magnifier, Ctrl/Cmd+K or "/"). Runs in the page against what the person can already read: jobs and the team contacts list for any signed-in user; project plans and floor maps for Planners (the tabs they open); sheet names and the **contents of sheets** (a desk number) for Testers only (the Job Sheets tab is theirs), which is `GET /api/jobsheet/search?q=&cells=1` (the server returns rows only when the caller is a Tester) | Per kind, as above |
 | **Standing default week** (`GET/PUT/DELETE /api/availability-default/{name}`; one pattern per person, stored as `default__<name>` in the availability container's own `default` partition). It fills in every **current or future** week the person has no saved week for: the week read (`GET /api/availability/{week}`) lays it over and marks those entries `fromDefault`, nothing is copied into the weeks, so changing or removing it changes every unsaved week at once and a saved week is never touched. Past weeks keep showing only what was submitted. Day notes are not part of it. A default is **not** pushed to the shared mailbox calendar (only an explicit save of a week is). Anyone signed in can read one (the slots are already visible through the week read); only the person, or an editor, can change it. The Monday reminder email treats someone with a default as up to date. "Clear all submissions" for a week removes saved weeks only, so people with a default show from it again | Any signed-in tech (own default only) |
 | **Read the day notes** (`notes` on `GET /api/availability/{week}` and `/{week}/{name}`) | **Editors, and the person who wrote them.** The server leaves the notes out of everyone else's response, so a tech never receives another tech's reasons. An older page that saves slots without a `notes` field keeps the notes already saved |
@@ -77,7 +76,7 @@ browser keeps the role it already knew), which the frontend uses to reveal each 
 endpoint behind these tabs must call `requireFinance` / `requirePlanner`
 server-side to actually enforce the group.
 
-## Floor Map client share links (a no-sign-in data route)
+## Floor Map client share links (the only no-sign-in data routes)
 
 Testers create a link for ONE floor map (`POST /api/floormaps/{id}/shares`,
 revoke with `DELETE …/shares/{token}`; both `requireTester`). The client opens
@@ -98,19 +97,6 @@ The payload is filtered server-side: identifier, photo and checkbox columns
 activity log, tech names or another link's feedback. Error messages are
 generic (no internal error text). Tokens are 192-bit random and live only in
 the URL fragment, so they don't reach server logs or Referer headers.
-
-## Customer job status links (the second no-sign-in data route)
-
-An editor creates a link for ONE job (`POST /api/dispatch/jobs/{id}/share`; list with `GET`, turn off with
-`DELETE`; all `requireEditor`) and can email it to the customer from their own mailbox. The customer opens
-`jobstatus.html#t=<token>` with **no sign-in**; the page sends the token in the `X-Share-Token` header to
-`GET /api/jobstatus`. The link works until a few days after the job date or until it is turned off or replaced.
-
-What the route returns is fixed in `customerView` (api/src/functions/jobShare.js): the project name, the date and
-arrival time, where the visit stands (scheduled / today / complete / rescheduled / cancelled) and the
-crew's **first names**. Never an address, phone number, notes, hours worked, photos, other jobs, or internal error
-text. Each request checks the token exists, is not turned off and has not expired, and is rate-limited per IP and
-per token. The token is 192-bit random and lives only in the URL fragment (not in server logs or Referer headers).
 
 ### Option A — quick start with `EDITOR_UPNS`
 
