@@ -292,6 +292,26 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .seg{display:flex;gap:4px;background:var(--surface2);border-radius:8px;padding:3px}
 .seg button{flex:1;border:none;background:none;color:var(--text2);font-size:12px;font-weight:600;padding:6px 4px;border-radius:6px;cursor:pointer;font-family:inherit;transition:background .12s,color .12s}
 .seg button.active{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
+/* ── Phone-only personal preferences (gear menu) and the touch-friendly availability grid ── */
+.settings-row.phone-only{display:none}
+.pref-help{font-size:12px;color:var(--text3);margin:6px 0 0;line-height:1.4}
+.pref-msg{font-size:12px;color:var(--red);margin-top:8px}
+.av-edit-bar{display:none}
+.av-undo{display:none}
+@media (pointer:coarse) and (max-width:1000px){
+  body .settings-menu{max-height:calc(100vh - 80px);max-height:calc(100dvh - 80px);overflow-y:auto}
+  body .settings-row.phone-only{display:block}
+  body .slot-grid{touch-action:manipulation}
+  body[data-rows="comfortable"] .slot{height:34px}
+  body[data-rows="large"] .slot{height:44px}
+  body[data-rows="comfortable"] .time-lbl{font-size:12px}
+  body[data-rows="large"] .time-lbl{font-size:13px}
+  body .av-edit-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;font-size:13px;color:var(--text2)}
+  body .av-edit-bar[hidden]{display:none}
+  body .slot-grid.av-editing{outline:2px solid var(--green);outline-offset:4px;border-radius:6px}
+  body .slot.pending{outline:2px solid var(--green-dark);outline-offset:1px}
+  body .av-undo.show{display:flex;align-items:center;gap:8px;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));z-index:900;height:46px;padding:0 20px;border:none;border-radius:23px;background:var(--text);color:var(--surface);font:inherit;font-size:15px;font-weight:600;box-shadow:0 6px 20px rgba(15,23,36,.35);cursor:pointer}
+}
 .zoom-ctl{display:flex;align-items:center;gap:8px}
 .zoom-ctl button{width:32px;height:32px;border-radius:8px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text);font-size:17px;font-weight:600;cursor:pointer;font-family:inherit;display:flex;align-items:center;justify-content:center;transition:background .12s}
 .zoom-ctl button:hover{background:var(--surface2)}
@@ -1266,6 +1286,7 @@ if('serviceWorker' in navigator){
   </div>
 </div>
 
+<button class="av-undo" id="av-undo" aria-live="polite" onclick="undoLast()">↶ Undo last change</button>
 <div id="dp-modal-root"></div>
 
 <!-- ── Header ── -->
@@ -1332,6 +1353,34 @@ if('serviceWorker' in navigator){
           <button id="zoom-in" onclick="changeZoom(1)" aria-label="Zoom in">+</button>
         </div>
       </div>
+      <div class="settings-row phone-only">
+        <h4>Marking times</h4>
+        <div class="seg" id="pref-touch">
+          <button data-v="tap" onclick="uprefSet('availTouch','tap')">Tap</button>
+          <button data-v="double" onclick="uprefSet('availTouch','double')">Double</button>
+          <button data-v="hold" onclick="uprefSet('availTouch','hold')">Hold</button>
+          <button data-v="lock" onclick="uprefSet('availTouch','lock')">Lock</button>
+        </div>
+        <p class="pref-help" id="pref-touch-help"></p>
+      </div>
+      <div class="settings-row phone-only">
+        <h4>Touch sensitivity</h4>
+        <div class="seg" id="pref-sens">
+          <button data-v="sensitive" onclick="uprefSet('availSens','sensitive')">Sensitive</button>
+          <button data-v="normal" onclick="uprefSet('availSens','normal')">Normal</button>
+          <button data-v="careful" onclick="uprefSet('availSens','careful')">Careful</button>
+        </div>
+        <p class="pref-help">How far your finger can move and still count as a tap. Careful ignores more movement.</p>
+      </div>
+      <div class="settings-row phone-only">
+        <h4>Time slot size</h4>
+        <div class="seg" id="pref-rows">
+          <button data-v="standard" onclick="uprefSet('availRows','standard')">Standard</button>
+          <button data-v="comfortable" onclick="uprefSet('availRows','comfortable')">Bigger</button>
+          <button data-v="large" onclick="uprefSet('availRows','large')">Largest</button>
+        </div>
+      </div>
+      <div class="pref-msg" id="pref-msg" hidden></div>
     </div>
   </div>
 </div>
@@ -1483,6 +1532,7 @@ if('serviceWorker' in navigator){
           <div class="db-help" id="db-help">A default week fills in every current or future week you haven't saved yet.</div>
           <div class="msg" id="default-msg"></div>
         </div>
+        <div class="av-edit-bar" id="av-edit-bar" hidden><button class="btn btn-sm btn-primary" id="av-edit-btn" onclick="avToggleEdit()">✏️ Edit times</button><span id="av-edit-help"></span></div>
         <div class="grid-outer"><div class="slot-grid" id="slot-grid"></div></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;flex-wrap:wrap;gap:8px">
           <div class="legend">
@@ -1865,6 +1915,7 @@ function selectWeek(key){
 }
 
 async function onWeekChanged(){
+  undoShow();
   const week=getSelectedWeek();
   updateBarWeekLabel();
   // Update tech view description
@@ -2008,6 +2059,7 @@ function switchTab(id){
   if(id === 'floormap' && !currentUserIsPlanner) return;
   if(id === 'planning' && ppView === 'floorplans') ppView = 'plans';
   document.body.setAttribute('data-tab',id);
+  { const ub=document.getElementById('av-undo'); if(ub) ub.classList.remove('show'); }
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   document.getElementById('view-'+id).classList.add('active');
@@ -6085,6 +6137,7 @@ async function saveMyDefault(){
 }
 function applyMyDefault(){
   if(!currentTech||!techDefault) return;
+  undoPush();
   techSlots=techDefault.map(s=>new Set(s));
   renderGrid(); scheduleAutoSave();
   showMsg('default-msg','Default week applied to this week.','ok');
@@ -6131,6 +6184,143 @@ function syncNoteRows(){
 }
 function setDayNote(i,v){ techNotes[i]=String(v||'').slice(0,200); scheduleAutoSave(); }
 
+// ── Personal preferences (saved per person on the server; they only change how a PHONE behaves) ───────────────
+// availTouch: how a touch marks a time slot (tap = on release, double = two taps, hold = press and hold then drag,
+// lock = the grid is scroll-only until "Edit times" is pressed). availSens: how far a finger may move and still be a
+// tap. availRows: slot size. Server: api/src/functions/userPrefs.js. The device keeps a copy so the page starts right.
+const UPREF_DEFAULT={availTouch:'tap',availSens:'normal',availRows:'standard'};
+const UPREF_CHOICES={availTouch:['tap','double','hold','lock'],availSens:['sensitive','normal','careful'],availRows:['standard','comfortable','large']};
+const UPREF_HELP={tap:'Tap a time to mark it. Scrolling never marks anything.',double:'Tap a time twice to mark it. Single taps and scrolling do nothing. Double-tap a day to mark all of it.',hold:'Press and hold a time, then drag to mark more. A quick swipe just scrolls. Double-tap a day to mark all of it.',lock:'The grid is locked so scrolling cannot change it. Press Edit times to change it.'};
+const uprefs=Object.assign({},UPREF_DEFAULT);
+let uprefStarted=false, uprefTimer=0, uprefDirty={}, uprefTouched={}, uprefFails=0, uprefRetryTimer=0;
+function uprefKey(){ return 'jcit-prefs-v1:'+((msalAccount&&msalAccount.username)||'x'); }
+function uprefDirtyKey(){ return 'jcit-prefs-dirty:'+((msalAccount&&msalAccount.username)||'x'); }
+function uprefStoreDirty(){ try{ if(Object.keys(uprefDirty).length) localStorage.setItem(uprefDirtyKey(),JSON.stringify(uprefDirty)); else localStorage.removeItem(uprefDirtyKey()); }catch(_){} }
+function uprefMsg(t){ const el=document.getElementById('pref-msg'); if(!el) return; el.textContent=t||''; el.hidden=!t; }
+function uprefApply(){
+  document.body.setAttribute('data-rows',uprefs.availRows);
+  [['pref-touch','availTouch'],['pref-sens','availSens'],['pref-rows','availRows']].forEach(function(p){
+    const el=document.getElementById(p[0]); if(!el) return;
+    el.querySelectorAll('button').forEach(function(b){ const on=b.getAttribute('data-v')===uprefs[p[1]]; b.classList.toggle('active',on); b.setAttribute('aria-pressed',on?'true':'false'); });
+  });
+  const h=document.getElementById('pref-touch-help'); if(h) h.textContent=UPREF_HELP[uprefs.availTouch]||'';
+  if(uprefs.availTouch!=='lock') avEditing=false;
+  avSyncEditBar();
+}
+// a value from the server never replaces one this person changed (still unsynced, or changed since the page opened)
+function uprefTake(o){ if(!o||typeof o!=='object') return; Object.keys(UPREF_CHOICES).forEach(function(k){ if(UPREF_CHOICES[k].indexOf(o[k])>=0 && !(k in uprefDirty) && !(k in uprefTouched)) uprefs[k]=o[k]; }); }
+function uprefSet(k,v){
+  if(!UPREF_CHOICES[k]||UPREF_CHOICES[k].indexOf(v)<0) return;
+  uprefs[k]=v; uprefDirty[k]=v; uprefTouched[k]=1; uprefApply();
+  try{ localStorage.setItem(uprefKey(),JSON.stringify(uprefs)); }catch(_){}
+  uprefStoreDirty();
+  clearTimeout(uprefTimer); uprefTimer=setTimeout(uprefSave,600);
+}
+async function uprefSave(){
+  const body=uprefDirty; uprefDirty={};
+  if(!Object.keys(body).length) return;
+  try{
+    const token=await getApiToken();
+    const res=await fetch('/api/prefs',{method:'PUT',headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},body:JSON.stringify(body)});
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    uprefFails=0; uprefMsg(''); uprefStoreDirty();
+  }catch(e){
+    Object.keys(body).forEach(function(k){ if(!(k in uprefDirty)) uprefDirty[k]=body[k]; });
+    uprefStoreDirty();
+    uprefMsg('Saved on this phone. Could not reach your account yet; it will keep trying.');
+    uprefFails++; clearTimeout(uprefRetryTimer); uprefRetryTimer=setTimeout(uprefSave,Math.min(300000,5000*Math.pow(2,uprefFails-1))); // 5 s, 10 s, 20 s ... up to 5 min
+  }
+}
+window.addEventListener('online',function(){ if(Object.keys(uprefDirty).length) uprefSave(); });
+async function uprefStart(){
+  if(uprefStarted) return; uprefStarted=true;
+  try{ const d=JSON.parse(localStorage.getItem(uprefDirtyKey())||'null'); if(d&&typeof d==='object') Object.keys(UPREF_CHOICES).forEach(function(k){ if(UPREF_CHOICES[k].indexOf(d[k])>=0) uprefDirty[k]=d[k]; }); }catch(_){} // changes a past session could not send
+  try{ const c=JSON.parse(localStorage.getItem(uprefKey())||'null'); uprefTake(c); Object.keys(uprefDirty).forEach(function(k){ uprefs[k]=uprefDirty[k]; }); }catch(_){}
+  uprefApply();
+  try{
+    const token=await getApiToken();
+    const res=await fetch('/api/prefs',{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+    if(res.ok){ const d=await res.json(); uprefTake(d&&d.prefs); try{ localStorage.setItem(uprefKey(),JSON.stringify(uprefs)); }catch(_){} uprefApply(); }
+  }catch(_){ /* offline: the copy on this phone is used */ }
+  if(Object.keys(uprefDirty).length) uprefSave(); // send what an earlier session could not
+}
+
+// ── Undo (phone): the last few changes to the grid, as snapshots ─────────────────────────────────────────────
+let undoStack=[], undoTimer=0;
+function undoPush(){ undoStack.push({weekKey:selectedWeekKey,name:currentTech,slots:techSlots.map(function(x){ return new Set(x); }),notes:techNotes.slice()}); if(undoStack.length>40) undoStack.shift(); undoShow(); }
+function undoShow(){
+  const b=document.getElementById('av-undo'); if(!b) return;
+  const u=undoStack[undoStack.length-1], ok=!!u&&u.weekKey===selectedWeekKey&&u.name===currentTech;
+  b.classList.toggle('show',ok); clearTimeout(undoTimer);
+  if(ok) undoTimer=setTimeout(function(){ b.classList.remove('show'); },10000);
+}
+function undoLast(){
+  const u=undoStack.pop();
+  if(!u||u.weekKey!==selectedWeekKey||u.name!==currentTech){ undoStack.length=0; undoShow(); return; } // a snapshot of another week or person is never restored here
+  techSlots=u.slots; if(u.notes) techNotes=u.notes.slice(); renderGrid(); scheduleAutoSave(); undoShow();
+}
+
+// ── Touch on the grid (phone only; a mouse and a desktop touch screen keep the original behaviour) ───────────
+const AV_PHONE_Q='(pointer:coarse) and (max-width:1000px)';
+function avPhone(){ try{ return window.matchMedia(AV_PHONE_Q).matches; }catch(_){ return false; } }
+const AV_MOVE={sensitive:6,normal:10,careful:16}; // px a finger may travel and still be a tap / a hold
+const AV_HOLD_MS=320, AV_TAP_MS=500, AV_DOUBLE_MS=380;
+let lastTouchAt=0, avG=null, avPrev=null, avEditing=false, avLegacyDrag=false, avHeadPrev=null, lastScrollAt=0;
+// Any scroll (the page or the grid's own box) in the last moments means a following touch may only be stopping it.
+window.addEventListener('scroll',function(){ lastScrollAt=Date.now(); },true);
+function avScrollPos(){ const o=document.querySelector('.grid-outer'); return [window.scrollX,window.scrollY,o?o.scrollLeft:0,o?o.scrollTop:0].join(','); }
+function avSyncEditBar(){
+  const bar=document.getElementById('av-edit-bar'), btn=document.getElementById('av-edit-btn'), help=document.getElementById('av-edit-help'), grid=document.getElementById('slot-grid');
+  const on=avPhone()&&uprefs.availTouch==='lock';
+  if(bar) bar.hidden=!on;
+  if(btn) btn.textContent=avEditing?'✓ Done':'✏️ Edit times';
+  if(help) help.textContent=avEditing?'Touch or drag to mark times.':'Locked, so scrolling can\'t change it.';
+  if(grid) grid.classList.toggle('av-editing',on&&avEditing);
+}
+function avToggleEdit(){ avEditing=!avEditing; avSyncEditBar(); }
+function avCancelG(){ if(avG){ clearTimeout(avG.timer); avG=null; } }
+function avPending(el){ document.querySelectorAll('.slot.pending').forEach(function(x){ x.classList.remove('pending'); }); if(el) el.classList.add('pending'); }
+function avToggle(s){ undoPush(); toggleSlot(s.day,s.slot); scheduleAutoSave(); }
+function avBeginPaint(g){ if(avScrollPos()!==g.pos){ g.moved=true; return; } g.painting=true; dragActive=true; dragPaintMode=!techSlots[g.s.day].has(g.s.slot); undoPush(); paintSlot(g.el); }
+function avStart(e){
+  avLegacyDrag=false; dragActive=false; // a new touch means any earlier gesture is over (its end may have been lost)
+  if(e.touches.length!==1){ avCancelG(); return; } // a second finger (pinch) is never a mark
+  if(Date.now()-lastScrollAt<220){ avCancelG(); return; } // this touch is stopping a scroll that is still coasting
+  const t=e.touches[0], el=document.elementFromPoint(t.clientX,t.clientY), s=slotFromEl(el);
+  if(!s){ avCancelG(); return; }
+  const mode=uprefs.availTouch;
+  if(mode==='lock'){
+    if(!avEditing){ avCancelG(); return; } // locked: this touch is a scroll
+    e.preventDefault(); avLegacyDrag=true; dragActive=true; dragPaintMode=!techSlots[s.day].has(s.slot); undoPush(); paintSlot(el); return;
+  }
+  avCancelG();
+  avG={x:t.clientX,y:t.clientY,s:s,el:el,t:Date.now(),moved:false,painting:false,timer:0,pos:avScrollPos()};
+  if(mode==='hold') avG.timer=setTimeout(function(){ if(avG&&!avG.moved&&!avG.painting) avBeginPaint(avG); },AV_HOLD_MS);
+}
+function avMove(e){
+  const t=e.touches[0]; if(!t) return;
+  if(avLegacyDrag){ e.preventDefault(); paintSlot(document.elementFromPoint(t.clientX,t.clientY)); return; }
+  const g=avG; if(!g) return;
+  if(g.painting){ e.preventDefault(); paintSlot(document.elementFromPoint(t.clientX,t.clientY)); return; }
+  if(Math.hypot(t.clientX-g.x,t.clientY-g.y)>(AV_MOVE[uprefs.availSens]||10)){ g.moved=true; clearTimeout(g.timer); } // it is a scroll
+}
+function avEnd(e){
+  if(avLegacyDrag){ avLegacyDrag=false; dragActive=false; return; }
+  const g=avG; avG=null; if(!g) return;
+  clearTimeout(g.timer);
+  if(g.painting){ dragActive=false; if(e.cancelable) e.preventDefault(); return; }
+  if(g.moved||Date.now()-g.t>AV_TAP_MS||avScrollPos()!==g.pos) return; // a scroll (even a small one the browser began), or a long press that does nothing in this mode
+  const mode=uprefs.availTouch;
+  if(mode==='tap'){ if(e.cancelable) e.preventDefault(); avToggle(g.s); return; }
+  if(mode==='double'){
+    if(e.cancelable) e.preventDefault(); // also stops the phone's own double-tap zoom
+    const p=avPrev, now=Date.now();
+    if(p&&p.s.day===g.s.day&&p.s.slot===g.s.slot&&now-p.t<AV_DOUBLE_MS){ avPrev=null; avPending(null); avToggle(g.s); return; }
+    avPrev={s:g.s,t:now}; avPending(g.el);
+    setTimeout(function(){ if(avPrev&&avPrev.t===now){ avPrev=null; avPending(null); } },AV_DOUBLE_MS);
+  }
+}
+
 // ── Drag-to-paint ─────────────────────────────────────────────────────────────
 let dragActive=false;
 let dragPaintMode=null; // true=painting on, false=painting off
@@ -6156,8 +6346,9 @@ function attachDragListeners(){
   dragListenersAttached=true;       // node itself persists, so only bind once ever.
   const grid=document.getElementById('slot-grid');
 
-  // Mouse
+  // Mouse (touches are handled below; the "emulated" mouse events a phone sends after a tap are ignored)
   grid.addEventListener('mousedown',function(e){
+    if(Date.now()-lastTouchAt<800) return;
     const s=slotFromEl(e.target);
     if(!s) return;
     e.preventDefault();
@@ -6166,13 +6357,17 @@ function attachDragListeners(){
     paintSlot(e.target);
   });
   grid.addEventListener('mousemove',function(e){
+    if(Date.now()-lastTouchAt<800) return;
     if(!dragActive) return;
     paintSlot(e.target);
   });
   document.addEventListener('mouseup',function(){dragActive=false;},{once:false});
 
-  // Touch
+  // Touch. On a phone: tap / double / hold / lock, scrolling never marks (avStart/avMove/avEnd above).
+  // Anywhere else (a laptop touch screen): the original behaviour, a touch marks at once.
   grid.addEventListener('touchstart',function(e){
+    lastTouchAt=Date.now();
+    if(avPhone()){ avStart(e); return; }
     const touch=e.touches[0];
     const el=document.elementFromPoint(touch.clientX,touch.clientY);
     const s=slotFromEl(el);
@@ -6183,13 +6378,20 @@ function attachDragListeners(){
     paintSlot(el);
   },{passive:false});
   grid.addEventListener('touchmove',function(e){
+    lastTouchAt=Date.now();
+    if(avPhone()){ avMove(e); return; }
     if(!dragActive) return;
     e.preventDefault();
     const touch=e.touches[0];
     const el=document.elementFromPoint(touch.clientX,touch.clientY);
     paintSlot(el);
   },{passive:false});
-  grid.addEventListener('touchend',function(){dragActive=false;});
+  grid.addEventListener('touchend',function(e){
+    lastTouchAt=Date.now();
+    if(avPhone()){ avEnd(e); return; }
+    dragActive=false;
+  },{passive:false});
+  grid.addEventListener('touchcancel',function(){ avCancelG(); avLegacyDrag=false; dragActive=false; });
 
   // Day-header tap = toggle the whole column. Delegated on the grid node (which
   // persists across renders); the drag handlers above ignore non-slot targets,
@@ -6197,6 +6399,15 @@ function attachDragListeners(){
   grid.addEventListener('click',function(e){
     const head=e.target.closest('[data-dayhead]');
     if(!head) return;
+    if(avPhone()){
+      const m=uprefs.availTouch;
+      if(m==='lock'&&!avEditing) return; // locked: a stray tap on a day can't mark the whole day
+      if(m==='double'||m==='hold'){ // these modes want a deliberate gesture here too: a double tap
+        const now=Date.now(), d=head.dataset.dayhead;
+        if(!(avHeadPrev&&avHeadPrev.d===d&&now-avHeadPrev.t<AV_DOUBLE_MS)){ avHeadPrev={d:d,t:now}; return; }
+        avHeadPrev=null;
+      }
+    }
     toggleDay(parseInt(head.dataset.dayhead));
   });
   grid.addEventListener('keydown',function(e){
@@ -6231,6 +6442,7 @@ function isDayFull(day){
 // Re-renders (updates the header state + all cells) and auto-saves like the
 // per-slot taps do.
 function toggleDay(day){
+  undoPush();
   if(isDayFull(day)){
     techSlots[day]=new Set();
   }else{
@@ -6250,7 +6462,7 @@ function updateBadge(){
   syncNoteRows();
 }
 
-function clearAllSlots(){techSlots=DAYS.map(()=>new Set());techNotes=DAYS.map(()=>'');renderGrid();scheduleAutoSave();}
+function clearAllSlots(){undoPush();techSlots=DAYS.map(()=>new Set());techNotes=DAYS.map(()=>'');renderGrid();scheduleAutoSave();}
 
 // Manual "Save" button — the backup path. Bypasses the debounce and saves right away.
 async function saveSlots(){
@@ -11147,6 +11359,7 @@ function applyMyRole(me){
   ntStartPolling(); // red count on the job-alerts bell (everyone signed in gets their own)
   pushOnOpen();     // the installed app asks about phone notifications once; everyone else is left alone
   ntOpenFromLink(); // a tapped push opens the bell
+  uprefStart();     // this person's saved preferences (phone touch behaviour, slot size)
   mwStart();        // "My week" on the availability tab
   tipsStart();      // first-visit tips and the welcome tour
   // Read-only users get `is-viewer` (write controls hide); editors get
