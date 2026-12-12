@@ -5,6 +5,7 @@ const { currentWeekKey } = require('../lib/availabilityDefaults');
 const W = require('../lib/workload');
 const geo = require('../lib/geo');
 const { checkAssignment } = require('../lib/assignCheck');
+const { suggest } = require('../lib/suggest');
 
 // Manager view → Workload and Capacity. Editors only: they show every person's hours and what they said they
 // can't do. All the arithmetic is in lib/workload.js (shared with the Monday manager digest).
@@ -72,6 +73,25 @@ app.http('workloadCheck', {
       if (!body || !/^ss-\d{5,}$/.test(String(body.jobId || '')) || !NAME_OK(body.lead || []) || !NAME_OK(body.technicians || [])) return { status: 400, jsonBody: { error: 'Send jobId, lead and technicians' } };
       const r = await checkAssignment({ dispatch: getContainer('dispatch'), avail: getContainer('availability'), jobId: body.jobId, lead: body.lead || [], technicians: body.technicians || [] });
       return { jsonBody: r };
+    } catch (e) {
+      return authErrorResponse(e, context);
+    }
+  },
+});
+
+// POST /api/workload/suggest   { jobId }  -> { found, need, suggestions: [{ name, rating, note, issues, ... }] }
+// "Suggested crew" in the Assign crew window: everyone not yet on the job, best fit first (good / caution / avoid).
+app.http('workloadSuggest', {
+  methods: ['POST'],
+  authLevel: 'anonymous',
+  route: 'workload/suggest',
+  handler: async (request, context) => {
+    try {
+      const user = await requireUser(request);
+      requireEditor(user);
+      const body = await request.json().catch(() => null);
+      if (!body || !/^ss-\d{5,}$/.test(String(body.jobId || ''))) return { status: 400, jsonBody: { error: 'Send jobId' } };
+      return { jsonBody: await suggest({ dispatch: getContainer('dispatch'), avail: getContainer('availability'), jobId: body.jobId }) };
     } catch (e) {
       return authErrorResponse(e, context);
     }

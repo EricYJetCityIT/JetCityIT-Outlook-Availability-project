@@ -14,6 +14,18 @@ const mondayOf = (day) => {
 const clean = (list) => [...new Set((Array.isArray(list) ? list : []).map((n) => String(n == null ? '' : n).trim()).filter(Boolean))].slice(0, 40);
 const crewKeys = (job) => new Set(W.crewOf(job).map((n) => normNameKey(n)));
 
+// What adding THIS job newly causes for one person: flags that weren't there before, plus any overlap or unavailable-time
+// clash that involves this very job (a day that was already flagged keeps the same label, so the label alone can't show it).
+function newIssues(b, t, idx, jobId) {
+  const seen = new Set(((b && b.flags) || []).map((f) => `${f.kind}|${f.label}`));
+  const issues = t.flags.filter((f) => f.kind !== 'no-availability' && !seen.has(`${f.kind}|${f.label}`)).map((f) => ({ kind: f.kind, label: f.label }));
+  const d = t.days[idx];
+  const dn = new Date(`${d.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+  if ((d.overlaps || []).some((p) => p.includes(jobId)) && !issues.some((i) => i.kind === 'double-booked')) issues.push({ kind: 'double-booked', label: `${dn}: this job overlaps another one` });
+  if ((d.unavailableClash || []).includes(jobId) && !issues.some((i) => i.kind === 'unavailable')) issues.push({ kind: 'unavailable', label: `${dn}: this job is in time marked unavailable` });
+  return issues;
+}
+
 // Pure part: given the jobs as they are and with the proposed crew, which of the added people would have new problems?
 //   state jobs, the job id, the proposed lead/technicians, active people, this week's availability entries
 // -> { week, added:[names], warnings:[{ name, issues:[{kind,label}], dayHours, weekHours }], after } (after = the workload, for travel)
@@ -34,8 +46,7 @@ function compare({ jobs, jobId, lead, technicians, people, entries }) {
   const warnings = [];
   for (const t of after.techs) {
     const b = before.techs.find((x) => x.name === t.name);
-    const seen = new Set(((b && b.flags) || []).map((f) => `${f.kind}|${f.label}`));
-    const issues = t.flags.filter((f) => f.kind !== 'no-availability' && !seen.has(`${f.kind}|${f.label}`)).map((f) => ({ kind: f.kind, label: f.label }));
+    const issues = newIssues(b, t, idx, jobId);
     if (issues.length) warnings.push({ name: t.name, issues, dayHours: t.days[idx].hours, weekHours: t.totalHours });
   }
   return { weekKey, day, added, warnings, after, proposed };
@@ -71,4 +82,4 @@ async function checkAssignment({ dispatch, avail, jobId, lead, technicians }) {
   return out;
 }
 
-module.exports = { compare, checkAssignment, mondayOf };
+module.exports = { compare, checkAssignment, mondayOf, newIssues };
