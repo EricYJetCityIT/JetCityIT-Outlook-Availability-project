@@ -18,7 +18,7 @@ const MAX_JOBS_PER_SYNC = 30;     // more distinct jobs than this changing in on
 const MAX_EMAILS_PER_SYNC = 25;
 const EMAIL_BUDGET_MS = 12000;    // the request that triggered the sync is cut off at 45 s; stay well inside
 const PUSH_BUDGET_MS = 10000;
-const KEEP_DAYS = 45;
+const KEEP_DAYS = 7; // the bell shows, and keeps, the last week of alerts; older ones are removed (and never listed even before they are)
 const TO_RE = /^[a-z0-9][a-z0-9._%+'-]{0,63}@jetcityit\.com$/i;
 const SITE_URL = 'https://crew-calendar.jetcityit.com/';
 
@@ -189,9 +189,11 @@ function pushText(docs) {
   return { title: `${docs.length} updates to your jobs`, body: docs.slice(0, 3).map((d) => d.title).join(' · '), url: '/?alerts=1', tag: 'jcit-alerts' };
 }
 
-// Removes alerts older than KEEP_DAYS (a few per call, so a sync never spends long here).
-async function pruneAlerts(container, now = new Date(), limit = 40) {
-  const cutoff = new Date(now.getTime() - KEEP_DAYS * 86400000).toISOString();
+// The oldest time an alert may have to still count: the bell lists and counts only alerts at or after this.
+const keepSince = (now = new Date()) => new Date(now.getTime() - KEEP_DAYS * 86400000).toISOString();
+// Removes alerts older than KEEP_DAYS (a batch per call, so a sync never spends long here).
+async function pruneAlerts(container, now = new Date(), limit = 100) {
+  const cutoff = keepSince(now);
   const { resources } = await container.items
     .query({ query: `SELECT TOP ${limit} c.id FROM c WHERE STARTSWITH(c.id, @p) AND c.at < @cut`, parameters: [{ name: '@p', value: NOTIF_PREFIX }, { name: '@cut', value: cutoff }] })
     .fetchAll();
@@ -199,4 +201,4 @@ async function pruneAlerts(container, now = new Date(), limit = 40) {
   return resources.length;
 }
 
-module.exports = { NOTIF_PREFIX, PREFS_PREFIX, diffJobs, eventText, buildEmail, pushText, recordAlerts, pruneAlerts, pacificToday, jobDay, dayLabel, isUpcoming, TO_RE };
+module.exports = { KEEP_DAYS, keepSince, NOTIF_PREFIX, PREFS_PREFIX, diffJobs, eventText, buildEmail, pushText, recordAlerts, pruneAlerts, pacificToday, jobDay, dayLabel, isUpcoming, TO_RE };

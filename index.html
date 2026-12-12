@@ -10819,11 +10819,11 @@ function openAlerts(e){
     let h=swBellHtml(st.swaps,st.swapMsg);
     if(st.err) h+='<div class="nt-empty" role="alert">'+esc(st.err)+'</div>';
     else if(st.items===null) h+='<div class="nt-empty" role="status">Loading…</div>';
-    else if(!st.items.length) h+='<div class="nt-empty">No alerts yet. You\'ll see one here when you\'re added to a job, or when a job you\'re on moves or is cancelled.</div>';
+    else if(!st.items.length) h+='<div class="nt-empty">No alerts this week. You\'ll see one here when you\'re added to a job, or when a job you\'re on moves or is cancelled.</div>';
     else h+=st.items.map(function(i){
       return '<div class="nt-item'+(i.isNew?' nt-new':'')+'"><div class="nt-title">'+esc(i.title||'')+'</div>'
         +(i.detail?'<div class="nt-detail">'+esc(i.detail)+'</div>':'')+'<div class="nt-time">'+esc(ntWhen(i.at))+'</div></div>';
-    }).join('');
+    }).join('')+'<div class="nt-time" style="text-align:center;padding:8px 0">Alerts clear after 7 days.</div>';
     body.innerHTML=h;
     const pu=st.push;
     ft.innerHTML='<div style="display:grid;gap:6px;flex:1;min-width:0">'

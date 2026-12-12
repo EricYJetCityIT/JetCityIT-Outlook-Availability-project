@@ -2,7 +2,7 @@ const { app } = require('@azure/functions');
 const { requireUser, authErrorResponse } = require('../lib/auth');
 const { getContainer } = require('../lib/cosmos');
 const { normNameKey } = require('../lib/nameKey');
-const { NOTIF_PREFIX, PREFS_PREFIX } = require('../lib/jobAlerts');
+const { NOTIF_PREFIX, PREFS_PREFIX, keepSince } = require('../lib/jobAlerts');
 
 // The in-app bell: the job alerts addressed to the signed-in person (see lib/jobAlerts.js). Everyone signed in
 // gets their OWN list only; the person is found by the same name key the alerts were stored under, so a tech can
@@ -36,13 +36,14 @@ app.http('notifications', {
       const toKey = keyOf(user);
       if (!toKey) return { jsonBody: { items: [], unread: 0, prefs: { emailOff: false } } };
       const container = getContainer(CONTAINER_ID);
-      const mine = [{ name: '@p', value: NOTIF_PREFIX }, { name: '@k', value: toKey }];
-      const countUnread = () => q(container, 'SELECT VALUE COUNT(1) FROM c WHERE STARTSWITH(c.id, @p) AND c.toKey = @k AND c.read = false', mine).then((r) => r[0] || 0);
+      // only the last week: older alerts are cleared (pruneAlerts deletes them) and never shown or counted in the meantime
+      const mine = [{ name: '@p', value: NOTIF_PREFIX }, { name: '@k', value: toKey }, { name: '@since', value: keepSince() }];
+      const countUnread = () => q(container, 'SELECT VALUE COUNT(1) FROM c WHERE STARTSWITH(c.id, @p) AND c.toKey = @k AND c.at >= @since AND c.read = false', mine).then((r) => r[0] || 0);
 
       if (new URL(request.url).searchParams.get('summary') === '1') return { jsonBody: { unread: await countUnread() } };
 
       const [items, unread, prefs] = await Promise.all([
-        q(container, `SELECT TOP ${LIST_MAX} c.id, c.kind, c.jobId, c.title, c.detail, c.at, c.read, c.emailed FROM c WHERE STARTSWITH(c.id, @p) AND c.toKey = @k ORDER BY c.at DESC`, mine),
+        q(container, `SELECT TOP ${LIST_MAX} c.id, c.kind, c.jobId, c.title, c.detail, c.at, c.read, c.emailed FROM c WHERE STARTSWITH(c.id, @p) AND c.toKey = @k AND c.at >= @since ORDER BY c.at DESC`, mine),
         countUnread(),
         readPrefs(container, toKey),
       ]);
