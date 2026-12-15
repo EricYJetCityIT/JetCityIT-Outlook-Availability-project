@@ -6535,6 +6535,7 @@ async function runSave(isAuto,snap){
         ? e.message
         : (isAuto?'Auto-save failed — click Save to retry.':'Could not save — check your connection.');
       showMsg('save-msg',msg,'err');
+      if(e&&e.status>=400&&e.status!==403&&e.status!==401&&navigator.onLine!==false) clog('save','Availability save failed: HTTP '+e.status);
       return;
     }
     if(avRetry&&avRetry.name===snap.name&&avRetry.weekKey===snap.weekKey){ avRetry=null; avOfflineUI(); }
@@ -6955,6 +6956,39 @@ const ACC_GROUPS=[
 ];
 const acc={data:null,dir:null,dirBusy:false,err:'',notice:null,live:'',loading:false,busy:false,pending:null,confirm:null,confirmAt:0,focusKey:null,seq:0,vals:{}};
 // Manager view → Feedback state (the code is further down, next to openFeedback)
+// ── Manager view > Problems: what the site noticed going wrong for people (see Problem reporting above) ──────────
+const plm={items:null,days:7,loading:false,err:'',seq:0,confirm:false};
+const PLM_KIND={save:'Save failed','sign-in':'Sign-in','page-error':'Page error',request:'Request failed'};
+function plmShow(){ plm.confirm=false; if(plm.items===null) plmLoad(); else { plmPaint(); plmLoad(); } }
+async function plmLoad(){
+  const seq=++plm.seq; plm.loading=true; plm.err=''; plm.confirm=false; plmPaint();
+  try{ const d=await fmFetch('GET','/clientlog'); if(seq!==plm.seq) return; plm.items=d.items||[]; plm.days=d.days||7; }
+  catch(e){ if(seq!==plm.seq) return; plm.err=(e&&e.message)||'Could not load'; }
+  plm.loading=false; plmPaint();
+}
+async function plmClear(){
+  if(!plm.confirm){ plm.confirm=true; plmPaint(); return; }
+  plm.confirm=false; plm.loading=true; const seq=++plm.seq; plmPaint(); // a list still on its way from before must not bring the old entries back
+  try{ const r=await fmFetch('DELETE','/clientlog'); if(r&&r.left){ plm.err='Some entries could not be removed. Try again.'; plmLoad(); return; } plm.items=[]; plm.err=''; }catch(e){ plm.err=(e&&e.message)||'Could not clear'; }
+  if(seq===plm.seq){ plm.loading=false; plmPaint(); }
+}
+function plmAgo(iso){ const m=Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000)); return m<2?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'; }
+function plmPaint(){
+  const root=document.getElementById('plm-root'); if(!root||mgrMode!=='problems') return;
+  let h='<div style="max-width:780px"><div class="co-sub" style="margin-bottom:10px">Things the site noticed going wrong on people\'s phones and computers in the last '+plm.days+' days. The same problem is one line, with how many times and who it happened to. Nothing people typed is kept.</div>';
+  h+='<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><button class="tt-link" onclick="plmLoad()">'+(plm.loading?'Refreshing…':'Refresh')+'</button>';
+  if(plm.items&&plm.items.length) h+=plm.confirm?'<span style="margin-left:auto;font-size:12.5px;color:var(--red)">Clear the whole list?</span><button class="btn btn-sm btn-danger" onclick="plmClear()">Yes, clear</button><button class="btn btn-sm" onclick="plm.confirm=false;plmPaint()">No</button>':'<button class="tt-link" style="margin-left:auto" onclick="plmClear()">Clear list</button>';
+  h+='</div>';
+  if(plm.err) h+='<div class="tt-warn">'+esc(plm.err)+'</div>';
+  if(plm.items===null) h+='<div class="tt-empty">Loading…</div>';
+  else if(!plm.items.length) h+='<div class="tt-empty">Nothing has gone wrong that the site noticed.</div>';
+  else h+=plm.items.map(function(i){
+    const who=(i.people||[]).map(function(u){ return String(u).split('@')[0]; });
+    return '<div class="fb-item"><div class="fb-item-head"><span class="fb-tag problem">'+esc(PLM_KIND[i.kind]||i.kind)+'</span><b>'+esc(String(i.count))+(i.count===1?' time':' times')+'</b><span style="margin-left:auto;font-size:12px;color:var(--text3)">last '+esc(plmAgo(i.lastAt))+(i.page?' · on '+esc(i.page):'')+'</span></div>'
+      +'<div class="fb-item-msg">'+esc(i.message)+'</div><div style="font-size:12px;color:var(--text3);margin-top:4px">'+esc(who.length===1?'1 person':who.length+' people')+': '+esc(who.slice(0,6).join(', '))+(who.length>6?'…':'')+'</div></div>';
+  }).join('');
+  root.innerHTML=h+'</div>';
+}
 const fbm={items:null,loading:false,err:'',filter:'new',confirmDel:null,confirmAt:0,deleting:{},focusKey:null,seq:0,mut:0,doneFor:null,note:'',notify:true,saving:null,caret:0};
 let fbOpenCount=null, fbPoll=null;
 let crewMode='board';
@@ -6982,7 +7016,8 @@ function mgrSubTabsHtml(){
       <button class="mgr-sub-tab ${mgrMode==='capacity'?'active':''}" onclick="setMgrMode('capacity')">Capacity</button>`:''}${currentUserIsTester?`
       <button class="mgr-sub-tab ${mgrMode==='tech'?'active':''}" onclick="setMgrMode('tech')">Tech tracking</button>`:''}${currentUserIsEditor?`
       <button class="mgr-sub-tab ${mgrMode==='feedback'?'active':''}" onclick="setMgrMode('feedback')">Feedback${fbBadgeHtml()}</button>
-      <button class="mgr-sub-tab ${mgrMode==='swaps'?'active':''}" onclick="setMgrMode('swaps')">Swaps${swBadgeHtml()}</button>`:''}${currentUserIsAccessAdmin?`
+      <button class="mgr-sub-tab ${mgrMode==='swaps'?'active':''}" onclick="setMgrMode('swaps')">Swaps${swBadgeHtml()}</button>
+      <button class="mgr-sub-tab ${mgrMode==='problems'?'active':''}" onclick="setMgrMode('problems')">Problems</button>`:''}${currentUserIsAccessAdmin?`
       <button class="mgr-sub-tab ${mgrMode==='access'?'active':''}" onclick="setMgrMode('access')">Access</button>`:''}
     </div>`;
 }
@@ -6991,6 +7026,7 @@ async function renderManager(){
   if(mgrMode==='tech'&&!currentUserIsTester) mgrMode='dispatch'; // Testers-only tab
   if(mgrMode==='feedback'&&!currentUserIsEditor) mgrMode='dispatch'; // Manager view people only
   if(mgrMode==='swaps'&&!currentUserIsEditor) mgrMode='dispatch';
+  if(mgrMode==='problems'&&!currentUserIsEditor) mgrMode='dispatch';
   if((mgrMode==='workload'||mgrMode==='capacity')&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='access'&&!currentUserIsAccessAdmin) mgrMode='dispatch'; // Azure editors only
   await ensureAvailabilityLoaded(selectedWeekKey);
@@ -7038,6 +7074,13 @@ async function renderManager(){
     await JCITDispatch.ensureLoaded();
     el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="sw-root"></div>`;
     swmShow();
+    return;
+  }
+
+  if(mgrMode==='problems'){
+    subLbl.textContent='Problems seen on the site';
+    el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="plm-root"></div>`;
+    plmShow();
     return;
   }
 
@@ -8740,6 +8783,64 @@ function authCopy(fromName,toName,removeFrom){
 function authHasMsal(name){ try{ const st=window[name]; for(let i=0;i<st.length;i++) if(authIsMsalKey(st.key(i))) return true; }catch(_){} return false; }
 // First run on a phone that was signed in the old way: carry that sign-in over once instead of asking again.
 if(AUTH_STAY && !authHasMsal('localStorage') && authHasMsal('sessionStorage')) authCopy('sessionStorage','localStorage',false);
+// ── Problem reporting ─────────────────────────────────────────────────────────────────────────────────────────
+// Real problems (a save that failed, a sign-in that had to be repeated, a page error) are sent to the team so managers see
+// them in Manager view > Problems. Only a short description goes (the server removes addresses and tokens), never what
+// someone typed or any availability. Never throws, never reports "no connection" (that is not a bug), reports the same
+// thing at most once every 10 minutes and at most 20 things per page load. Sign-in problems are kept on the device and
+// sent after the next successful sign-in, since the report itself needs a sign-in.
+const CLOG={sent:{},queue:[],timer:0,busy:false,n:0};
+const CLOG_NOISE=/(\bOffline\b|No connection|Not signed in|Sign-in needed|Failed to fetch|Load failed|NetworkError|interaction_in_progress|\bScript error|ResizeObserver|Non-Error)/i;
+function clogNorm(m){ // the same problem must read the same each time (ids, dates and trace text removed)
+  return String(m==null?'':m).replace(/\s*(Trace ID|Correlation ID|Timestamp)\b.*$/i,'').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,'<id>').replace(/\s+/g,' ').trim().slice(0,300);
+}
+function clogPage(){ try{ return tipActiveTab(); }catch(_){ return ''; } }
+function clogStash(ev){
+  try{ const a=JSON.parse(localStorage.getItem('jc-clog-q')||'[]'); a.push(ev); localStorage.setItem('jc-clog-q',JSON.stringify(a.slice(-10))); }catch(_){}
+}
+function clog(kind,msg){
+  try{
+    msg=clogNorm(msg);
+    if(!msg||CLOG_NOISE.test(msg)||/^Unhandled: (\[object Object\]|undefined|null)?$/.test(msg)) return;
+    const k=kind+'|'+msg, now=Date.now();
+    if(CLOG.sent[k]&&now-CLOG.sent[k]<600000) return;
+    CLOG.sent[k]=now;
+    if(CLOG.n>=20) return; CLOG.n++;
+    const ev={kind:kind,message:msg,page:clogPage()};
+    if(kind==='sign-in'||!msalAccount){ clogStash(ev); return; } // may be about to leave for Microsoft, or not signed in: sent after the next sign-in
+    if(navigator.onLine===false) return;
+    CLOG.queue.push(ev);
+    if(!CLOG.timer) CLOG.timer=setTimeout(clogFlush,3000);
+  }catch(_){}
+}
+async function clogFlush(){
+  CLOG.timer=0;
+  if(CLOG.busy||!CLOG.queue.length) return;
+  CLOG.busy=true;
+  const ev=CLOG.queue.splice(0,5);
+  try{
+    const token=await getApiTokenSilent();
+    await fetch('/api/clientlog',{method:'POST',headers:{'X-Jetcity-Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({events:ev}),keepalive:true});
+  }catch(_){ ev.forEach(clogStash); /* not sent: kept on this device and tried again after the next sign-in */ }
+  finally{ CLOG.busy=false; if(CLOG.queue.length) CLOG.timer=setTimeout(clogFlush,3000); }
+}
+function clogResume(){ // after a sign-in: send what was kept on this device
+  try{
+    const a=JSON.parse(localStorage.getItem('jc-clog-q')||'[]'); localStorage.removeItem('jc-clog-q');
+    a.forEach(function(ev){ if(ev&&ev.kind&&ev.message) CLOG.queue.push(ev); });
+    if(CLOG.queue.length&&!CLOG.timer) CLOG.timer=setTimeout(clogFlush,3000);
+  }catch(_){}
+}
+window.addEventListener('error',function(e){
+  if(!e||!e.message) return;
+  if(e.filename&&e.filename.indexOf(location.origin)!==0) return; // browser extensions and other sites' scripts are not ours
+  clog('page-error',e.message);
+});
+window.addEventListener('unhandledrejection',function(e){
+  const r=e&&e.reason; if(!r||typeof r!=='object'||!r.message) return; // only real errors, not bare values
+  clog('page-error','Unhandled: '+(r.errorCode||r.message));
+});
+
 const msalConfig = {
   auth: {
     clientId: 'b367d366-39f5-4fdc-a5e9-9d634ca37b5e',
@@ -8761,7 +8862,7 @@ const CAL_CATEGORY_AVAIL   = 'JetCityIT-Available';
 const CAL_CATEGORY_UNAVAIL = 'JetCityIT-Unavailable';
 
 msalInstance.initialize()
-  .then(function(){ return msalInstance.handleRedirectPromise().catch(function(e){ console.error('MSAL redirect error:', e); return null; }); })   // completes redirect sign-in on return from Microsoft (a cancelled or failed trip must not hide an account that is still cached)
+  .then(function(){ return msalInstance.handleRedirectPromise().catch(function(e){ console.error('MSAL redirect error:', e); clog('sign-in','Sign-in return failed: '+((e&&(e.errorCode||e.message))||e)); return null; }); })   // completes redirect sign-in on return from Microsoft (a cancelled or failed trip must not hide an account that is still cached)
   .then(function(response){
     if(response && response.account){
       try{ sessionStorage.removeItem('jc-redir'); }catch(_){}
@@ -10634,6 +10735,43 @@ function tourSteps(){
   if(currentUserIsEditor) s.push({t:'For managers',b:['Manager view has Workload and Capacity, plus Search (Ctrl+K) for anything.','Assigning crew shows a "Suggested crew" list and warns you about overtime, double bookings and drives that do not fit. Open a job to set its status.']});
   return s;
 }
+// ── What's new: a short note the first time someone opens the site after a release (newest first) ─────────────
+// Add a new entry at the TOP of this list with each release. People who have never seen the welcome tour don't get it
+// (the tour is their introduction); everyone else sees only the releases newer than the last one they dismissed.
+const WHATS_NEW=[
+  {id:'2026-12-15',date:'Dec 15',items:[
+    {who:'editor',t:'Suggested crew. When you assign crew to a job, a list at the top shows who is free and has the lightest week for it. Nothing changes until you press Save crew.'},
+    {t:'Stay signed in. On a phone you now stay signed in after closing the app. On a shared device, turn it off or use Sign out in the ⚙ menu.'},
+    {t:'Offline. If your phone loses signal while you edit your availability, you see a notice and the change is sent when you are back online.'}]},
+  {id:'2026-12-09',date:'Dec 9',items:[
+    {t:'Phone preferences. In the ⚙ menu you can choose how your availability reacts to touch (tap, double tap, press and hold) and how big the time slots are, so scrolling doesn\'t mark times by accident.'},
+    {t:'Job alerts now show only the last 7 days.'},
+    {t:'Help moved into the ⓘ menu.'}]}
+];
+function newsItems(rel){ return rel.items.filter(function(x){ return x.who!=='editor'||currentUserIsEditor; }); }
+function newsOpen(unseenOnly){
+  const seen=tipStore().news||'';
+  let rels=WHATS_NEW.filter(function(r){ return !unseenOnly||r.id>seen; }).filter(function(r){ return newsItems(r).length; });
+  rels=rels.slice(0,unseenOnly?3:6);
+  if(!rels.length){ if(unseenOnly) newsDone(); return; }
+  let ov=document.getElementById('news-ov'); if(ov) ov.remove();
+  ov=document.createElement('div'); ov.className='dp-overlay'; ov.id='news-ov'; document.body.appendChild(ov);
+  const close=function(){ ov.remove(); newsDone(); };
+  ov.addEventListener('click',function(e){ if(e.target===ov) close(); }); dlgKeys(ov,close);
+  ov.innerHTML='<div class="dp-modal" style="max-width:480px" role="dialog" aria-modal="true" aria-labelledby="news-t"><div class="dp-modal-hd"><span class="dp-modal-title" id="news-t">What\'s new</span></div>'
+    +'<div class="dp-modal-bd"><div class="tour-list">'+rels.map(function(r){ return '<div><h4>'+esc(r.date)+'</h4><ul>'+newsItems(r).map(function(x){ return '<li>'+esc(x.t)+'</li>'; }).join('')+'</ul></div>'; }).join('')+'</div></div>'
+    +'<div class="dp-modal-ft"><button class="btn btn-primary" id="news-ok">Got it</button></div></div>';
+  dlgFocus(ov); ov.querySelector('#news-ok').onclick=close;
+}
+function newsDone(){ const o=tipStore(); o.news=WHATS_NEW[0].id; tipSave(o); }
+function newsFirstRun(tries){
+  tries=tries||0;
+  const o=tipStore();
+  if(!o.tour){ if(o.news!==WHATS_NEW[0].id) newsDone(); return; } // brand new here: the welcome tour comes first
+  if(o.news===WHATS_NEW[0].id||document.getElementById('news-ov')) return;
+  if(document.getElementById('push-prompt')||document.querySelector('.dp-overlay')){ if(tries<10) setTimeout(function(){ newsFirstRun(tries+1); },4000); return; }
+  newsOpen(true);
+}
 const tour={i:0};
 function tourOpen(i){
   const steps=tourSteps(); tour.i=Math.max(0,Math.min(steps.length-1,i));
@@ -10655,7 +10793,7 @@ function tourFirstRun(tries){
   tourOpen(0);
 }
 let tipsTimer=0;
-function tipsStart(){ tipShow(tipActiveTab()); if(!tipsTimer) tipsTimer=setTimeout(function(){ tipsTimer=0; tourFirstRun(0); },2500); }
+function tipsStart(){ tipShow(tipActiveTab()); if(!tipsTimer) tipsTimer=setTimeout(function(){ tipsTimer=0; tourFirstRun(0); newsFirstRun(0); },2500); }
 // Esc closes, Tab stays inside, and focus starts on the main button (the tour and Help are dialogs).
 function dlgKeys(ov,close){
   const box=function(){ return ov.querySelector('.dp-modal'); };
@@ -10683,9 +10821,10 @@ function openHelp(ev){
   ov.addEventListener('click',function(e){ if(e.target===ov) close(); });
   ov.innerHTML='<div class="dp-modal" style="max-width:520px" role="dialog" aria-modal="true" aria-labelledby="help-t"><div class="dp-modal-hd"><span class="dp-modal-title" id="help-t">Help and tips</span><button class="dp-close" aria-label="Close" id="help-x">✕</button></div>'
     +'<div class="dp-modal-bd"><div class="tour-list">'+Object.keys(TIP_LIB).filter(function(k){ return tipAllowed(TIP_LIB[k]); }).map(function(k){ const t=TIP_LIB[k]; return '<div><h4>'+esc(t.title)+'</h4><ul>'+t.items.map(function(x){ return '<li>'+esc(x)+'</li>'; }).join('')+'</ul></div>'; }).join('')+'</div></div>'
-    +'<div class="dp-modal-ft"><button class="btn" id="help-tips">Show the tips again</button><button class="btn btn-primary" id="help-tour">Replay the tour</button></div></div>';
+    +'<div class="dp-modal-ft" style="flex-wrap:wrap"><button class="btn" id="help-news">What\'s new</button><button class="btn" id="help-tips">Show the tips again</button><button class="btn btn-primary" id="help-tour">Replay the tour</button></div></div>';
   dlgFocus(ov);
   ov.querySelector('#help-x').onclick=close;
+  ov.querySelector('#help-news').onclick=function(){ close(); newsOpen(false); };
   ov.querySelector('#help-tips').onclick=function(){ const o=tipStore(); Object.keys(TIP_LIB).forEach(function(k){ delete o[k]; }); tipSave(o); close(); tipShow(tipActiveTab()); };
   ov.querySelector('#help-tour').onclick=function(){ close(); tourOpen(0); };
 }
@@ -11439,6 +11578,7 @@ function finishLogin(name){
   }
   document.getElementById('ms-login-overlay').style.display = 'none';
   loadMyRole();
+  clogResume();
   authReplayStashed(); // edits that were waiting when the sign-in had to be renewed
 }
 
@@ -11542,13 +11682,14 @@ function renewByRedirect(scopes){
   authRedirectP=(async function(){
     if(navigator.onLine===false){ const oe=new Error('Offline'); oe.offline=true; throw oe; }
     let last=0; try{ last=+sessionStorage.getItem('jc-redir')||0; }catch(_){}
-    if(Date.now()-last<60000){ authShowSignIn('Please sign in again.'); throw new Error('Sign-in needed'); }
+    if(Date.now()-last<60000){ clog('sign-in','Asked to sign in again within a minute (loop stopped)'); authShowSignIn('Please sign in again.'); throw new Error('Sign-in needed'); }
     try{ sessionStorage.setItem('jc-redir',String(Date.now())); }catch(_){}
     authStashSaves();
     try{ await msalInstance.acquireTokenRedirect({ scopes: scopes, account: msalAccount }); }
-    catch(e){ try{ sessionStorage.removeItem('jc-redir'); }catch(_){} throw e; }
+    catch(e){ clog('sign-in','Sign-in redirect could not start: '+((e&&(e.errorCode||e.message))||e)); try{ sessionStorage.removeItem('jc-redir'); }catch(_){} throw e; }
     await new Promise(function(r){ setTimeout(r,12000); }); // normally the page is gone long before this
     try{ sessionStorage.removeItem('jc-redir'); }catch(_){}
+    clog('sign-in','Sign-in redirect did not leave the page');
     authShowSignIn('Could not reach Microsoft sign-in. Please try again.');
     throw new Error('Sign-in needed');
   })();
