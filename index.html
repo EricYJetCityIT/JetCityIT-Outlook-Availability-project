@@ -1552,6 +1552,7 @@ if('serviceWorker' in navigator){
           <div class="db-help" id="db-help">A default week fills in every current or future week you haven't saved yet.</div>
           <div class="msg" id="default-msg"></div>
         </div>
+        <div class="fm-banner fm-warn" id="av-offline" role="status" hidden></div>
         <div class="av-edit-bar" id="av-edit-bar" hidden><button class="btn btn-sm btn-primary" id="av-edit-btn" onclick="avToggleEdit()">✏️ Edit times</button><span id="av-edit-help"></span></div>
         <div class="grid-outer"><div class="slot-grid" id="slot-grid"></div></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;flex-wrap:wrap;gap:8px">
@@ -6022,6 +6023,19 @@ let techDefault=null;           // the person's standing default week (7 Sets of
 let currentTech='';
 let autoSaveTimer=null;
 let saveInFlight=false;
+let avRetry=null; // the last edit that could not be sent because the phone was offline
+function avOfflineUI(){
+  const b=document.getElementById('av-offline'); if(!b) return;
+  const off=navigator.onLine===false;
+  b.hidden=!off&&!avRetry;
+  b.textContent=off ? (avRetry||pendingSave ? '📴 You\'re offline — your changes are kept on this page and will be sent when you\'re back online. Keep this page open.' : '📴 You\'re offline — changes can\'t be saved until you\'re back online.') : (avRetry ? 'Back online — sending your changes…' : '');
+}
+window.addEventListener('offline',avOfflineUI);
+window.addEventListener('online',function(){
+  const s=avRetry; avOfflineUI();
+  if(s){ runSave(true,s).then(function(){ avOfflineUI(); }); }
+  else avOfflineUI();
+});
 let inflightSnap=null; // the snapshot the save in flight is sending (kept in case the page must leave to renew the sign-in)
 let saveQueue=[];      // snapshots waiting for the save in flight to finish (one per week+person, newest wins)
 let pendingSave=null;  // snapshot of the edit waiting out the auto-save debounce
@@ -6516,12 +6530,14 @@ async function runSave(isAuto,snap){
       await setSlots(snap.name,snap.slots,snap.notes,snap.weekKey);
       updateDefaultBar(); // a saved week no longer counts as "filled in from your default"
     }catch(e){
+      if(e&&e.status!==403&&(navigator.onLine===false||(e&&e.offline))){ avRetry=snap; avOfflineUI(); } // kept, and sent when the connection is back
       const msg=(e&&e.status===403)
         ? e.message
         : (isAuto?'Auto-save failed — click Save to retry.':'Could not save — check your connection.');
       showMsg('save-msg',msg,'err');
       return;
     }
+    if(avRetry&&avRetry.name===snap.name&&avRetry.weekKey===snap.weekKey){ avRetry=null; avOfflineUI(); }
     // Push to shared mailbox calendar
     try{
       if(!isAuto)btn.innerHTML='<svg width="13" height="13" fill="none" viewBox="0 0 24 24" style="animation:spin .8s linear infinite"><path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg> Syncing calendar…';
@@ -10582,7 +10598,8 @@ const TIP_LIB={
   tech:{who:'all',title:'Your availability',items:[
     'Everything is open by default. Tap a time slot to mark when you can\'t work, and add a note for a day to say why.',
     '"Save this week as my default" fills in every week you haven\'t touched yet.',
-    '"My week" shows your jobs, hours and drive times for the week you picked.']},
+    '"My week" shows your jobs, hours and drive times for the week you picked.',
+    'On a phone you stay signed in. On a shared device, turn off "Stay signed in" or use "Sign out" in the ⚙ menu.']},
   crew:{who:'all',title:'Crew calendar',items:[
     'Tap a job for the details, and start the daily report from it.',
     'Can\'t make a job? "Ask someone to cover" sends it to another tech, and a manager approves the swap.',
@@ -10590,6 +10607,7 @@ const TIP_LIB={
   manager:{who:'editor',title:'Manager view',items:[
     'Workload and Capacity show who is over their hours and whether the crew can cover the weeks ahead.',
     'Assigning someone warns you first if it would mean overtime, a double booking or a drive that does not fit.',
+    'In Assign crew, "Suggested crew" lists who is free and has the lightest week for that job. Nothing changes until you press Save crew.',
     'Open any job to set its status.']}
 };
 function tipAllowed(t){ return t.who==='all'||(t.who==='editor'&&currentUserIsEditor); }
@@ -10608,12 +10626,12 @@ function tipShow(id){
 function tipDismiss(id){ const o=tipStore(); o[id]=1; tipSave(o); const slot=document.getElementById('tip-slot'); if(slot) slot.innerHTML=''; }
 function tourSteps(){
   const s=[
-    {t:'Welcome to the crew site',b:['This is where the crew calendar, your availability and your job alerts live.','A short tour: four quick stops. You can bring it back any time from the ⓘ menu at the top (Help and tips).']},
+    {t:'Welcome to the crew site',b:['This is where the crew calendar, your availability and your job alerts live.','A short tour: four quick stops. You can bring it back any time from the ⓘ menu at the top (Help and tips).','On a phone you stay signed in. If the phone is shared, turn off "Stay signed in" or use "Sign out" in the ⚙ menu.']},
     {t:'Your availability',b:['Everything is open by default. Mark the times you can\'t work and add a note for a day if you want to say why.','Save a standing default week and it fills in the weeks you haven\'t touched.']},
     {t:'Your jobs',b:['The Crew calendar shows every job. Open one to see the crew and the details.','Open a job to start its daily report. "My week" on the availability tab adds up your hours and drive times.']},
     {t:'Alerts and swaps',b:['The bell tells you when you\'re added to a job or one of yours changes. Installed on your phone, it can notify you too.','If you can\'t make a job, "Ask someone to cover" sends it to another tech; a manager approves it.']}
   ];
-  if(currentUserIsEditor) s.push({t:'For managers',b:['Manager view has Workload and Capacity, plus Search (Ctrl+K) for anything.','Assigning crew warns you about overtime, double bookings and drives that do not fit. Open a job to set its status.']});
+  if(currentUserIsEditor) s.push({t:'For managers',b:['Manager view has Workload and Capacity, plus Search (Ctrl+K) for anything.','Assigning crew shows a "Suggested crew" list and warns you about overtime, double bookings and drives that do not fit. Open a job to set its status.']});
   return s;
 }
 const tour={i:0};
