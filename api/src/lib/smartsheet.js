@@ -477,7 +477,70 @@ async function deleteJobRow(rowId) {
 async function addJobRow(fields) {
   const sheet = await fetchSheet();
   const { COLUMNS } = resolveColumns(sheet);
+  const cells = newJobCells(COLUMNS, fields);
 
+  // Position the new row in date order (see datePositionLocation) instead of
+  // dumping it at the bottom of the sheet.
+  const location = datePositionLocation(sheet, COLUMNS.date.id, fields.date, null);
+
+  const body = { ...location, cells };
+  const res = await fetch(`${SMARTSHEET_API_BASE}/sheets/${getSheetId()}/rows`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Smartsheet add row error ${res.status}: ${text}`);
+  }
+  return res.json();
+}
+
+// Multi-day "Add job": one row per day, each with its own fields (date, and
+// possibly its own start time). Smartsheet needs every row in one POST to share
+// the same location, so rows are grouped by the date-order slot they belong in
+// (computed once from the sheet as it is now — those sibling rows don't move)
+// and inserted in ascending date order, one POST per slot. Returns the new row
+// ids in the same order as `fieldsList`. If a later POST fails, the error says
+// how many rows were already created so the caller can report it honestly.
+async function addJobRows(fieldsList) {
+  const sheet = await fetchSheet();
+  const { COLUMNS } = resolveColumns(sheet);
+  const order = fieldsList.map((f, i) => i).sort((a, b) => String(fieldsList[a].date).localeCompare(String(fieldsList[b].date)));
+  const groups = []; // [{ location, idx: [original indexes] }]
+  order.forEach((i) => {
+    const loc = datePositionLocation(sheet, COLUMNS.date.id, fieldsList[i].date, null);
+    const key = JSON.stringify(loc);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.idx.push(i);
+    else groups.push({ key, location: loc, idx: [i] });
+  });
+  const ids = new Array(fieldsList.length).fill(null);
+  let made = 0;
+  for (const g of groups) {
+    const body = g.idx.map((i) => ({ ...g.location, cells: newJobCells(COLUMNS, fieldsList[i]) }));
+    const res = await fetch(`${SMARTSHEET_API_BASE}/sheets/${getSheetId()}/rows`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      const err = new Error(`Smartsheet add row error ${res.status}: ${text}`);
+      err.created = made;
+      err.rowIds = ids;
+      throw err;
+    }
+    const out = await res.json();
+    const rows = (out && out.result) || [];
+    g.idx.forEach((i, k) => { ids[i] = rows[k] && rows[k].id != null ? String(rows[k].id) : null; });
+    made += g.idx.length;
+  }
+  return ids;
+}
+
+// The cells for a new job row (shared by addJobRow and addJobRows).
+function newJobCells(COLUMNS, fields) {
   const cells = [];
   const put = (col, value, extra) => {
     if (value === undefined || value === null || value === '') return;
@@ -499,22 +562,7 @@ async function addJobRow(fields) {
     if (!Number.isNaN(n) && n > 0) put(COLUMNS.crewSize, n, { strict: false }); // picklist "1".."20"
   }
   if (fields.status) put(COLUMNS.status, fields.status, { strict: false });
-
-  // Position the new row in date order (see datePositionLocation) instead of
-  // dumping it at the bottom of the sheet.
-  const location = datePositionLocation(sheet, COLUMNS.date.id, fields.date, null);
-
-  const body = { ...location, cells };
-  const res = await fetch(`${SMARTSHEET_API_BASE}/sheets/${getSheetId()}/rows`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Smartsheet add row error ${res.status}: ${text}`);
-  }
-  return res.json();
+  return cells;
 }
 
 // Attaches a file (photo, map, PDF, …) to an existing row using Smartsheet's
@@ -1319,6 +1367,7 @@ module.exports = {
   updateJobFields,
   deleteJobRow,
   addJobRow,
+  addJobRows,
   addRowAttachment,
   fetchReportByJobId,
   fetchAttachmentBytes,

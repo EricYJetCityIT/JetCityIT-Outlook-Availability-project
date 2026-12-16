@@ -82,7 +82,9 @@ app.http('jobAttachment', {
       audit(context, user, 'dispatch.job.attach', { jobId: rowId, count: uploaded.length });
 
       // Re-sync so the board reflects the new attachment count right away.
-      const result = await runSync(context, true);
+      // ?sync=0: the caller (Add job) re-syncs once at the end itself.
+      const skipSync = request.query && request.query.get && request.query.get('sync') === '0';
+      const result = skipSync ? {} : await runSync(context, true);
       return { jsonBody: { ...result, attached: uploaded.length } };
     } catch (e) {
       return authErrorResponse(e, context);

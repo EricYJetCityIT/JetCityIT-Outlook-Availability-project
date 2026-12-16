@@ -54,7 +54,10 @@ app.http('jobCrew', {
 
       // Re-sync immediately so the site reflects the change right away
       // instead of waiting for the next scheduled poll.
-      const result = await runSync(context, true);
+      // ?sync=0: the caller (multi-day Add job) is saving several jobs' crews and
+      // re-syncs once at the end itself.
+      const skipSync = request.query && request.query.get && request.query.get('sync') === '0';
+      const result = skipSync ? {} : await runSync(context, true);
       return { jsonBody: { ...result, unresolved } };
     } catch (e) {
       return authErrorResponse(e, context);

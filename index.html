@@ -1266,6 +1266,19 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 .dpf-crew-chips:empty{margin:0}
 #dpf-crew-box .dp-assign-list{margin-top:8px;max-height:260px}
 .dpf-msg{font-size:12px;color:var(--red);align-self:center;max-width:60%}
+/* Multi-day New job: two-week day picker + one line per picked day */
+.dpf-date-sum{padding:9px 0;font-size:13.5px;font-weight:600;color:var(--text)}
+.dpf-days{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-top:10px}
+.dpf-cal-hd{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--text2);margin-bottom:6px}
+.dpf-cal-nav{border:none;background:transparent;cursor:pointer;font-size:18px;line-height:1;color:var(--text2);padding:2px 10px;width:auto;font-family:inherit}
+.dpf-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dpf-cal-dow{font-size:10.5px;color:var(--text3);text-align:center}
+.dpf-cal-d{padding:8px 0;border:1px solid var(--border2);border-radius:8px;background:var(--surface);color:var(--text);font-family:inherit;font-size:13px;cursor:pointer}
+.dpf-cal-d.today{border-color:var(--green)}
+.dpf-cal-d.on{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+.dpf-day-row{display:grid;grid-template-columns:1fr 128px auto;gap:8px;align-items:center;font-size:13px;margin-top:6px}
+.dpf-day-row.dpf-day-head{font-size:11.5px;font-weight:600;color:var(--text3);margin-top:10px}
+.dp-modal input.dpf-daytime{padding:6px 8px;font-size:13px}
 .dp-lead-btn{background:transparent;border:1px solid var(--border2);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;color:var(--text3);font-family:inherit}
 .dp-lead-btn.dp-on{background:var(--green);border-color:var(--green-dark);color:#fff}
 .dp-tech-btn{background:transparent;border:1px solid var(--border2);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;color:var(--text2);font-family:inherit}
@@ -7375,20 +7388,23 @@ const JCITDispatch=(function(){
   }
   // Creates a new job by writing a row to Smartsheet (editor-gated endpoint),
   // which re-syncs server-side; the caller then reloadDispatch()es to pull it.
-  async function createJob(fields){
+  // noSync: skip the server's re-sync (the New job form does its follow-up
+  // writes and then one refreshFromSmartsheet()). A thrown error carries
+  // .status and .body so a partial multi-day create (502 + rowIds) can be told apart.
+  async function createJob(fields,noSync){
     const token=await getApiToken();
-    const res=await fetch('/api/dispatch/jobs',{method:'POST',headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},body:JSON.stringify(fields)});
-    if(!res.ok){ let msg='HTTP '+res.status; try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){} throw new Error(msg); }
+    const res=await fetch('/api/dispatch/jobs'+(noSync?'?sync=0':''),{method:'POST',headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},body:JSON.stringify(fields)});
+    if(!res.ok){ let msg='HTTP '+res.status, body=null; try{ body=await res.json(); if(body&&body.error) msg=body.error; }catch(_){} const er=new Error(msg); er.status=res.status; er.body=body; throw er; }
     return res.json();
   }
   // Uploads staged files (photos/maps/PDFs) as Smartsheet row attachments for a
   // job (editor-gated). Sent as multipart/form-data so the browser sets the
   // boundary; the server re-syncs, so the caller just reloadDispatch()es after.
-  async function uploadAttachments(jobId,files){
+  async function uploadAttachments(jobId,files,noSync){
     const token=await getApiToken();
     const fd=new FormData();
     files.forEach((f,i)=>fd.append('file'+i,f,f.name));
-    const res=await fetch('/api/dispatch/jobs/'+encodeURIComponent(String(jobId))+'/attachments',{method:'POST',headers:{'X-Jetcity-Authorization':'Bearer '+token},body:fd});
+    const res=await fetch('/api/dispatch/jobs/'+encodeURIComponent(String(jobId))+'/attachments'+(noSync?'?sync=0':''),{method:'POST',headers:{'X-Jetcity-Authorization':'Bearer '+token},body:fd});
     if(!res.ok){ let msg='HTTP '+res.status; try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){} throw new Error(msg); }
     return res.json();
   }
@@ -7445,9 +7461,9 @@ const JCITDispatch=(function(){
   }
   // Same write, but with the crew passed in — used right after "Create job",
   // when the new row isn't in state.jobs yet.
-  async function saveCrewFor(jobId,lead,technicians){
+  async function saveCrewFor(jobId,lead,technicians,noSync){
     const token=await getApiToken();
-    const res=await fetch('/api/dispatch/jobs/'+encodeURIComponent(jobId)+'/crew',{
+    const res=await fetch('/api/dispatch/jobs/'+encodeURIComponent(jobId)+'/crew'+(noSync?'?sync=0':''),{
       method:'PUT',
       headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},
       body:JSON.stringify({lead:lead||[],technicians:technicians||[]})
@@ -8259,14 +8275,82 @@ const JCITDispatch=(function(){
     let h=+m[1]; const ap=h>=12?'PM':'AM'; h=h%12||12;
     return h+':'+m[2]+ap;
   }
-  // Crew picked inside the New job form (saved right after the row is created).
-  // Kept in JS so re-rendering the picker never touches the typed fields.
-  let pendingCrew={lead:[],technicians:[],open:false};
-  function resetPendingCrew(){ pendingCrew={lead:[],technicians:[],open:false}; }
+  // Crew picked inside the New job form (saved right after the row(s) are
+  // created). Kept in JS so re-rendering the picker never touches the typed
+  // fields. For a multi-day job, `lead`/`technicians` are the crew for every
+  // day, `perDay[date]` is a day that has its own crew, and `day` is which one
+  // the picker is editing right now (null = all days).
+  let pendingCrew={lead:[],technicians:[],open:false,perDay:{},day:null};
+  function resetPendingCrew(){ pendingCrew={lead:[],technicians:[],open:false,perDay:{},day:null}; }
+  function crewCtx(){ const d=pendingCrew.day; return (d&&pendingCrew.perDay[d])||pendingCrew; }
+  function crewForDay(d){ return pendingCrew.perDay[d]||pendingCrew; }
+  // Multi-day New job: when `on`, the form creates one job per picked day
+  // (`dates`, kept sorted). `times[date]` is a day's own start time ("HH:MM"
+  // from a time input; blank = the shared Start time). `calMon` is the Monday
+  // the two-week picker starts on.
+  const MAX_JOB_DAYS=14;
+  let pendingDays={on:false,dates:[],times:{},calMon:''};
+  function resetPendingDays(){ pendingDays={on:false,dates:[],times:{},calMon:''}; }
+  function isoToDate(iso){ const p=String(iso).split('-').map(Number); return new Date(p[0],p[1]-1,p[2]); }
+  function addDaysIso(iso,n){ const d=isoToDate(iso); d.setDate(d.getDate()+n); return toISO(d); }
+  function mondayOfIso(iso){ const d=isoToDate(iso); d.setDate(d.getDate()-((d.getDay()+6)%7)); return toISO(d); }
+  function shortDayLabel(iso){ return isoToDate(iso).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}); }
+  // The day(s) the form will create: the picked days in multi-day mode, else the Date field.
+  function formDays(){ if(pendingDays.on) return pendingDays.dates.slice(); const d=document.getElementById('dpf-date'); return (d&&d.value)?[d.value]:[]; }
+  function isMultiDay(){ return pendingDays.on&&pendingDays.dates.length>1; }
+  function daysBoxHtml(){
+    if(!pendingDays.on) return `<button type="button" class="btn btn-ghost btn-sm" data-dpact="nd-on" style="margin-top:6px">📅 More days…</button>`;
+    const sel=new Set(pendingDays.dates), today=toISO(new Date()), mon=pendingDays.calMon;
+    let cal=DAYS.map(d=>`<div class="dpf-cal-dow">${d}</div>`).join('');
+    for(let i=0;i<14;i++){ const iso=addDaysIso(mon,i);
+      cal+=`<button type="button" class="dpf-cal-d${sel.has(iso)?' on':''}${iso===today?' today':''}" data-dpact="nd-day" data-date="${iso}" title="${esc(shortDayLabel(iso))}">${isoToDate(iso).getDate()}</button>`; }
+    const n=pendingDays.dates.length;
+    const rows=pendingDays.dates.map(d=>{ const own=pendingCrew.perDay[d], c=crewForDay(d), cn=new Set([...c.lead,...c.technicians]).size;
+      return `<div class="dpf-day-row"><span><b>${esc(shortDayLabel(d))}</b></span>
+        <input id="dpf-daytime-${d}" class="dpf-daytime" type="time" step="900" value="${esc(pendingDays.times[d]||'')}" title="This day's start time — leave blank to use the Start time above"/>
+        <button type="button" class="btn btn-ghost btn-sm" data-dpact="nc-day" data-date="${d}" title="Pick a different crew for this day">${own?'👥 Own crew ('+cn+')':'👥 Same crew'+(cn?' ('+cn+')':'')}</button></div>`; }).join('');
+    return `<div class="dpf-days">
+      <div class="dpf-cal-hd"><button type="button" class="dpf-cal-nav" data-dpact="nd-cal" data-step="-7" title="Earlier">‹</button><span>${esc(shortDayLabel(mon))} – ${esc(shortDayLabel(addDaysIso(mon,13)))}</span><button type="button" class="dpf-cal-nav" data-dpact="nd-cal" data-step="7" title="Later">›</button></div>
+      <div class="dpf-cal">${cal}</div>
+      <div class="dpf-hint">Tap days to add or remove them. Each day becomes its own job (one row in Smartsheet), so it gets its own daily report and can be changed or cancelled on its own.</div>
+      ${n?`<div class="dpf-day-row dpf-day-head"><span>${n} day${n>1?'s':''}</span><span>Start <span style="font-weight:400">(blank = same)</span></span><span></span></div>${rows}`:''}
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" data-dpact="nd-next"${n?'':' disabled'}>+ Next day</button><button type="button" class="btn btn-ghost btn-sm" data-dpact="nd-off">One day only</button></div>
+    </div>`;
+  }
+  // Re-draw the day picker and everything that depends on which days are picked.
+  function renderDaysBox(){
+    const box=document.getElementById('dpf-days-box'); if(!box) return;
+    box.innerHTML=daysBoxHtml();
+    const dEl=document.getElementById('dpf-date'), sum=document.getElementById('dpf-date-sum');
+    if(dEl){ dEl.style.display=pendingDays.on?'none':''; if(pendingDays.on) dEl.value=pendingDays.dates[0]||''; }
+    if(sum){ const n=pendingDays.dates.length; sum.style.display=pendingDays.on?'':'none'; sum.textContent=n?(n===1?shortDayLabel(pendingDays.dates[0]):n+' days, picked below'):'Pick days below'; }
+    const sv=document.querySelector('#dp-modal-root [data-dpact="save"]');
+    if(sv&&modal&&modal.type==='job'&&!modal.job.id) sv.textContent=isMultiDay()?'Create '+pendingDays.dates.length+' jobs':'Create job';
+    const er=document.getElementById('dpf-date-err'); if(er&&pendingDays.dates.length) er.textContent='';
+    renderNewCrewBox(); renderDupWarning();
+  }
+  function setPickedDays(dates){
+    pendingDays.dates=[...new Set(dates)].sort();
+    // A day that's no longer picked drops its own start time and crew.
+    Object.keys(pendingDays.times).forEach(d=>{ if(pendingDays.dates.indexOf(d)<0) delete pendingDays.times[d]; });
+    Object.keys(pendingCrew.perDay).forEach(d=>{ if(pendingDays.dates.indexOf(d)<0) delete pendingCrew.perDay[d]; });
+    if(pendingCrew.day&&pendingDays.dates.indexOf(pendingCrew.day)<0) pendingCrew.day=null;
+    // Down to one day: if it had its own crew, that becomes the crew.
+    if(pendingDays.dates.length<=1){
+      const only=pendingDays.dates[0], own=only&&pendingCrew.perDay[only];
+      if(own){ pendingCrew.lead=own.lead.slice(); pendingCrew.technicians=own.technicians.slice(); }
+      pendingCrew.perDay={}; pendingCrew.day=null;
+    }
+    renderDaysBox();
+  }
   // The availability-sorted crew list shared by Assign crew and the New job
-  // form. techAct/leadAct are the data-dpact names for the two toggles; idAttr
-  // is any extra attribute the toggle handler needs (Assign crew's data-job).
+  // form. `date` may be one date or a list (a multi-day job's "all days"
+  // crew): availability is for the first day, the ⚠ double-booking flag covers
+  // every day. techAct/leadAct are the data-dpact names for the two toggles;
+  // idAttr is any extra attribute the toggle handler needs (Assign crew's data-job).
   function crewRowsHtml(date,excludeId,lead,techs,techAct,leadAct,idAttr){
+    const dates=(Array.isArray(date)?date:[date]).filter(Boolean), first=dates[0]||'';
+    const multi=dates.length>1;
     const availColor={available:'var(--green-dark)',unavailable:'var(--red)',partial:'var(--text2)',unknown:'var(--text3)'};
     // Sort so people actually available for this job's date float to the top:
     // fully available → partially available → no submission → unavailable.
@@ -8275,21 +8359,21 @@ const JCITDispatch=(function(){
     // Same-day double-booking: other (non-cancelled) jobs on this date the
     // person is already on the crew of. "Available" (what they submitted) isn't
     // the same as actually free, so we flag it and sink them within their tier.
-    const sameDayBooked=(name)=>!date?[]:state.jobs.filter(o=>
-      o.id!==excludeId && o.date===date && !o.cancelled &&
+    const sameDayBooked=(name)=>!dates.length?[]:state.jobs.filter(o=>
+      o.id!==excludeId && dates.indexOf(o.date)>=0 && !o.cancelled &&
       ((o.lead||[]).indexOf(name)>=0 || (o.technicians||[]).indexOf(name)>=0));
-    const fmtBookedJob=(o)=>esc(o.project)+(o.startTime?' · '+esc(o.startTime):'');
+    const fmtBookedJob=(o)=>(multi?esc(shortDayLabel(o.date))+': ':'')+esc(o.project)+(o.startTime?' · '+esc(o.startTime):'');
     // Inactive people already on this job stay listed (tagged), so the crew can still be edited without them being invisible.
     const onJob=n=>lead.indexOf(n)>=0||techs.indexOf(n)>=0;
     return state.workers.filter(w=>w.active||onJob(w.name))
-      .map(w=>({w,avail:date?availabilityFor(w.name,date):null,booked:sameDayBooked(w.name)}))
+      .map(w=>({w,avail:first?availabilityFor(w.name,first):null,booked:sameDayBooked(w.name)}))
       .sort((x,y)=>((AVAIL_RANK[x.avail&&x.avail.status]??2)-(AVAIL_RANK[y.avail&&y.avail.status]??2))
         || ((x.booked.length?1:0)-(y.booked.length?1:0)))
       .map(({w,avail,booked})=>{
       const isTech=techs.indexOf(w.name)>=0, isLead=lead.indexOf(w.name)>=0, a=avatarFor(w.name);
-      const availHtml=avail?`<div style="font-size:11px;color:${availColor[avail.status]};margin-top:2px">${esc(avail.text)}${avail.note?` <span style="color:var(--text2)">· “${esc(avail.note)}”</span>`:''}</div>`:'';
+      const availHtml=avail?`<div style="font-size:11px;color:${availColor[avail.status]};margin-top:2px">${multi?esc(shortDayLabel(first))+': ':''}${esc(avail.text)}${avail.note?` <span style="color:var(--text2)">· “${esc(avail.note)}”</span>`:''}</div>`:'';
       const bookedHtml=!booked.length?'':(booked.length>=3
-        ? `<div class="dp-booked-flag" title="${esc(booked.map(o=>o.project+(o.startTime?' · '+o.startTime:'')).join('\n'))}">⚠ On ${booked.length} other jobs this day</div>`
+        ? `<div class="dp-booked-flag" title="${esc(booked.map(o=>(multi?shortDayLabel(o.date)+': ':'')+o.project+(o.startTime?' · '+o.startTime:'')).join('\n'))}">⚠ On ${booked.length} other jobs ${multi?'on these days':'this day'}</div>`
         : `<div class="dp-booked-flag">⚠ Also on:${booked.map(o=>`<div style="margin-left:15px">${fmtBookedJob(o)}</div>`).join('')}</div>`);
       return `<div class="dp-assign-row${isTech||isLead?' dp-on':''}" style="align-items:flex-start">
         <span class="dp-avatar" style="background:${a.bg};color:${a.fg}">${esc(initials(w.name))}</span>
@@ -8301,17 +8385,28 @@ const JCITDispatch=(function(){
         <button type="button" class="dp-tech-btn${isTech?' dp-on':''}" data-dpact="${techAct}" ${idAttr} data-name="${esc(w.name)}">${isTech?'On crew':'Add'}</button></div>`;
     }).join('');
   }
-  // The New job form's Crew section: chips for who's picked + a toggleable list.
+  // The New job form's Crew section: chips for who's picked + a toggleable
+  // list. On a multi-day job a "Crew for" selector switches between the crew
+  // for all days and a day that has its own.
   function newCrewBoxHtml(dateArg){
-    const dEl=document.getElementById('dpf-date');
-    const date=dateArg!==undefined?dateArg:(dEl?dEl.value:((modal&&modal.job&&modal.job.date)||''));
-    const names=[...new Set([...pendingCrew.lead,...pendingCrew.technicians])];
-    const chips=names.map(n=>`<span class="dpf-att-chip">${pendingCrew.lead.indexOf(n)>=0?'★ ':''}${esc(n)} <button type="button" class="dpf-att-x" data-dpact="nc-remove" data-name="${esc(n)}" title="Remove">✕</button></span>`).join('');
+    if(pendingCrew.day&&!isMultiDay()) pendingCrew.day=null;
+    const c=crewCtx();
+    let dates;
+    if(pendingCrew.day) dates=[pendingCrew.day];
+    else if(pendingDays.on) dates=pendingDays.dates.slice();
+    else { const dEl=document.getElementById('dpf-date'); dates=[dateArg!==undefined?dateArg:(dEl?dEl.value:((modal&&modal.job&&modal.job.date)||''))]; }
+    const names=[...new Set([...c.lead,...c.technicians])];
+    const chips=names.map(n=>`<span class="dpf-att-chip">${c.lead.indexOf(n)>=0?'★ ':''}${esc(n)} <button type="button" class="dpf-att-x" data-dpact="nc-remove" data-name="${esc(n)}" title="Remove">✕</button></span>`).join('');
+    const dayPick=!isMultiDay()?'':`<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><select id="dpf-crew-day" style="width:auto;flex:1;min-width:180px">`
+      +`<option value=""${pendingCrew.day?'':' selected'}>All days${Object.keys(pendingCrew.perDay).length?' (except days with their own)':''}</option>`
+      +pendingDays.dates.map(d=>`<option value="${d}"${pendingCrew.day===d?' selected':''}>${esc(shortDayLabel(d))}${pendingCrew.perDay[d]?' · own crew':''}</option>`).join('')
+      +`</select>${pendingCrew.day?'<button type="button" class="btn btn-ghost btn-sm" data-dpact="nc-same">Same as the other days</button>':''}</div>`;
+    const forTxt=pendingCrew.day?esc(shortDayLabel(pendingCrew.day)):(dates.length>1?esc(shortDayLabel(dates[0]))+' (⚠ covers every picked day)':(dates[0]?esc(shortDayLabel(dates[0])):'the picked date'));
     const list=pendingCrew.open
-      ? `<div class="dp-assign-list">${crewRowsHtml(date,null,pendingCrew.lead,pendingCrew.technicians,'nc-tech','nc-lead','')||'<div style="font-size:13px;color:var(--text3)">No active crew.</div>'}</div>
-         <div class="dpf-hint">Available people are listed first for ${date?esc(date):'the picked date'}. ⚠ = already on another job that day.</div>`
+      ? `<div class="dp-assign-list">${crewRowsHtml(dates,null,c.lead,c.technicians,'nc-tech','nc-lead','')||'<div style="font-size:13px;color:var(--text3)">No active crew.</div>'}</div>
+         <div class="dpf-hint">Available people are listed first for ${forTxt}. ⚠ = already on another job that day.</div>`
       : '';
-    return `<div class="dpf-crew-chips">${chips}</div>
+    return `${dayPick}<div class="dpf-crew-chips">${chips}</div>
       <button type="button" class="btn btn-ghost btn-sm" data-dpact="nc-toggle">${pendingCrew.open?'Hide crew list':(names.length?'👥 Change crew':'👥 Pick crew')}</button>${list}`;
   }
   function renderNewCrewBox(){
@@ -8325,29 +8420,36 @@ const JCITDispatch=(function(){
   function normProj(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
   function renderDupWarning(){
     const box=document.getElementById('dpf-dup'); if(!box||!modal||modal.type!=='job') return;
-    const pEl=document.getElementById('dpf-project'), dEl=document.getElementById('dpf-date');
-    const p=normProj(pEl&&pEl.value), d=dEl&&dEl.value;
-    const dups=(p&&d)?state.jobs.filter(o=>o.id!==modal.job.id&&o.date===d&&!o.cancelled&&normProj(o.project)===p):[];
-    box.innerHTML=!dups.length?'':'⚠ Already on the board this day: '+dups.map(o=>{
-      const n=crewOf(o).length; return '<b>'+esc(o.project)+'</b>'+(o.startTime?' · '+esc(o.startTime):'')+(n?' · '+n+' crew':' · no crew yet');
-    }).join('; ')+'. Saving adds another job.';
+    const pEl=document.getElementById('dpf-project');
+    const p=normProj(pEl&&pEl.value), days=modal.job.id?[(document.getElementById('dpf-date')||{}).value]:formDays();
+    const multi=days.length>1;
+    const dups=p?state.jobs.filter(o=>o.id!==modal.job.id&&days.indexOf(o.date)>=0&&!o.cancelled&&normProj(o.project)===p):[];
+    box.innerHTML=!dups.length?'':'⚠ Already on the board '+(multi?'on '+(new Set(dups.map(o=>o.date)).size===1?'one of these days':'some of these days'):'this day')+': '+dups.map(o=>{
+      const n=crewOf(o).length; return '<b>'+esc(o.project)+'</b>'+(multi?' · '+esc(shortDayLabel(o.date)):'')+(o.startTime?' · '+esc(o.startTime):'')+(n?' · '+n+' crew':' · no crew yet');
+    }).join('; ')+'. Saving adds another job'+(multi?' on each picked day':'')+'.';
   }
   // Marks missing required fields in red under each one (instead of an alert).
   // Returns true when the form can be saved.
   function validateJobForm(data){
     ['dpf-project','dpf-date','dpf-address','dpf-start'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.remove('dpf-invalid'); });
+    document.querySelectorAll('.dpf-daytime.dpf-invalid').forEach(el=>el.classList.remove('dpf-invalid'));
     const setErr=(id,t)=>{ const el=document.getElementById(id); if(el) el.textContent=t; };
     setErr('dpf-project-err',''); setErr('dpf-date-err','');
     const bad=[];
     if(!data.project){ bad.push('dpf-project'); setErr('dpf-project-err','Enter a project name.'); }
-    if(!data.date){ bad.push('dpf-date'); setErr('dpf-date-err','Pick a date.'); }
+    if(pendingDays.on&&!modal.job.id){
+      if(!pendingDays.dates.length){ setErr('dpf-date-err','Pick at least one day below.'); if(!bad.length){ const b=document.querySelector('[data-dpact="nd-day"]'); if(b) b.focus(); } }
+    } else if(!data.date){ bad.push('dpf-date'); setErr('dpf-date-err','Pick a date.'); }
     const hint=document.getElementById('dpf-where-hint');
-    const noWhere=!data.address&&!data.startTime;
+    // Every day needs an address or a start time (its own or the shared one).
+    const days=(pendingDays.on&&!modal.job.id)?pendingDays.dates:[data.date];
+    const noTimeDays=data.address?[]:days.filter(d=>!(pendingDays.on&&pendingDays.times[d])&&!data.startTime);
+    const noWhere=!data.address&&(noTimeDays.length>0||!days.length&&!data.startTime);
     if(hint) hint.classList.toggle('dpf-hint-bad',noWhere);
-    if(noWhere) bad.push('dpf-address','dpf-start');
+    if(noWhere){ bad.push('dpf-address','dpf-start'); noTimeDays.forEach(d=>{ const t=document.getElementById('dpf-daytime-'+d); if(t) t.classList.add('dpf-invalid'); }); }
     bad.forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.add('dpf-invalid'); });
     if(bad.length){ const f=document.getElementById(bad[0]); if(f) f.focus(); }
-    return !bad.length;
+    return !bad.length&&!(pendingDays.on&&!modal.job.id&&!pendingDays.dates.length);
   }
   function setJobFormMsg(t){ const m=document.getElementById('dpf-msg'); if(m) m.textContent=t||''; }
   function jobModal(j){
@@ -8362,7 +8464,8 @@ const JCITDispatch=(function(){
       <div id="dpf-project-err" class="dpf-err"></div><div id="dpf-dup" class="dpf-dup"></div>
       <div class="dp-row2"><div><label class="dp-fld">Client</label><input id="dpf-client" list="dpf-client-list" value="${esc(j.client||'')}" placeholder="Pick or type a client" autocomplete="off"/><datalist id="dpf-client-list">${clientDatalistOptions()}</datalist></div><div><label class="dp-fld">Status</label><select id="dpf-status">${statusOptions(j.status||'')}</select></div></div>
       <label class="dp-fld">Address</label><input id="dpf-address" value="${esc(j.address||'')}" placeholder="100 Main St, Seattle"/>
-      <div class="dp-row3"><div><label class="dp-fld">Date</label><input id="dpf-date" type="date" value="${esc(j.date||'')}"/><div id="dpf-date-err" class="dpf-err"></div></div><div><label class="dp-fld">Start time</label>${startField}</div><div><label class="dp-fld">Duration (hrs)</label><input id="dpf-dur" value="${esc(j.duration||'')}" placeholder="4.0" inputmode="decimal"/></div></div>
+      <div class="dp-row3"><div><label class="dp-fld">Date</label><input id="dpf-date" type="date" value="${esc(j.date||'')}"/><div id="dpf-date-sum" class="dpf-date-sum" style="display:none"></div><div id="dpf-date-err" class="dpf-err"></div></div><div><label class="dp-fld">Start time</label>${startField}</div><div><label class="dp-fld">Duration (hrs)</label><input id="dpf-dur" value="${esc(j.duration||'')}" placeholder="4.0" inputmode="decimal"/></div></div>
+      ${isNew?`<div id="dpf-days-box">${daysBoxHtml()}</div>`:''}
       <div id="dpf-where-hint" class="dpf-hint">Needs an address or a start time, or the board treats it as a calendar note and hides it.</div>
       <div class="dp-row2"><div><label class="dp-fld">Crew size (optional)</label><select id="dpf-crew">${crewSizeOptions(j.crewSize||'')}</select></div><div><label class="dp-fld">POC</label><input id="dpf-poc" value="${esc(j.poc||'')}" placeholder="Contact name + phone"/></div></div>
       ${isNew?`<label class="dp-fld">Crew <span style="font-weight:400;color:var(--text3)">· optional, saved with the job</span></label><div id="dpf-crew-box">${newCrewBoxHtml(j.date||'')}</div>`:''}
@@ -8504,7 +8607,7 @@ const JCITDispatch=(function(){
     const act=el.getAttribute('data-dpact');
     if(act==='sheet-pick'){ ppPickSheetModal(function(s){ pendingSheet=s; renderJobSheetNote(); }); return; }
     if(act==='sheet-unlink'){ pendingSheet=null; renderJobSheetNote(); return; }
-    if(act==='new'){ pendingAtts=[]; pendingSheet=undefined; resetPendingCrew(); modal={type:'job',job:{date:el.getAttribute('data-date'),lead:[],technicians:[],status:''}}; renderModalRoot(); return; }
+    if(act==='new'){ pendingAtts=[]; pendingSheet=undefined; resetPendingCrew(); resetPendingDays(); modal={type:'job',job:{date:el.getAttribute('data-date'),lead:[],technicians:[],status:''}}; renderModalRoot(); return; }
     if(act==='edit'){ const j=jobById(el.getAttribute('data-id')); if(j){ pendingAtts=[]; pendingSheet=undefined; modal={type:'job',job:j}; renderModalRoot(); } return; }
     if(act==='att-pick'){ const fi=document.getElementById('dpf-file'); if(fi) fi.click(); return; }
     if(act==='att-remove'){ const i=parseInt(el.getAttribute('data-idx'),10); if(i>=0){ pendingAtts.splice(i,1); renderPendingAtts(); } return; }
@@ -8548,58 +8651,118 @@ const JCITDispatch=(function(){
         })();
         return;
       }
-      // New job → write a Smartsheet row via the editor-gated endpoint, then
-      // attach files / link a sheet / assign crew, then re-pull the board.
+      // New job → write the Smartsheet row(s) via the editor-gated endpoint
+      // (one per picked day), then attach files / link a sheet / assign crew
+      // to each, then re-sync and re-pull the board once. The follow-up calls
+      // skip their own re-sync (noSync) so a 3-day job costs one sync, not ten.
       const btn=el; const orig=btn.textContent; btn.disabled=true; btn.textContent='Adding…'; setJobFormMsg('');
       const sheetToLink=pendingSheet;
-      const crewLead=pendingCrew.lead.slice(), crewTechs=pendingCrew.technicians.slice();
+      const days=pendingDays.on?pendingDays.dates.slice():[data.date];
+      const multi=pendingDays.on;
+      const crewByDay=days.map(d=>{ const c=crewForDay(d); return {lead:c.lead.slice(),technicians:c.technicians.slice()}; });
+      const payload=multi
+        ? Object.assign({},data,{days:days.map(d=>({date:d,startTime:pendingDays.times[d]?timeInputToStart(pendingDays.times[d]):''}))})
+        : data;
+      const what=days.length>1?days.length+' jobs':'job';
       (async()=>{
         let created;
-        try{ created=await createJob(data); }
+        try{ created=await createJob(payload,true); }
         catch(err){
           console.error('create job failed',err);
+          if(err&&err.status===502&&err.body&&Array.isArray(err.body.rowIds)){
+            // Some days were written, the rest weren't. Close the form (a retry
+            // would duplicate the written ones) and show the board as it is.
+            pendingAtts=[]; pendingSheet=undefined; resetPendingCrew(); resetPendingDays();
+            modal=null; renderModalRoot();
+            try{ await refreshFromSmartsheet(); }catch(_){}
+            refreshActiveView();
+            alert(String(err.message||err)+'\nCrew, attachments and links were not added to the days that were created.');
+            return;
+          }
           btn.disabled=false; btn.textContent=orig;
-          setJobFormMsg('Could not add the job: '+String(err.message||err).slice(0,160));
+          setJobFormMsg('Could not add the '+what+': '+String(err.message||err).slice(0,160));
           return;
         }
-        // The row exists from here on. Everything after is best-effort: a
+        // The rows exist from here on. Everything after is best-effort: a
         // failure is reported but never leaves the form open, where a second
-        // click on Create would make a duplicate job.
-        const newId=created&&created.rowId;
+        // click on Create would make duplicate jobs.
+        const ids=(created&&Array.isArray(created.rowIds))?created.rowIds:[created&&created.rowId];
         const problems=[];
-        if(atts.length){
-          try{ if(!newId) throw new Error('no job id came back'); btn.textContent='Uploading…'; await uploadAttachments(newId,atts); }
-          catch(e){ problems.push('the attachments weren’t added — open the job and add them from Edit ('+String(e.message||e).slice(0,80)+')'); }
+        const noteProblem=(msg)=>{ if(problems.indexOf(msg)<0) problems.push(msg); };
+        const dayTag=(i)=>days.length>1?' ('+shortDayLabel(days[i])+')':'';
+        for(let i=0;i<days.length;i++){
+          const newId=ids[i];
+          if(atts.length){
+            try{ if(!newId) throw new Error('no job id came back'); btn.textContent='Uploading'+(days.length>1?' '+(i+1)+'/'+days.length:'')+'…'; await uploadAttachments(newId,atts,true); }
+            catch(e){ noteProblem('the attachments weren’t added'+dayTag(i)+' — open the job and add them from Edit ('+String(e.message||e).slice(0,80)+')'); }
+          }
+          if(sheetToLink){
+            try{ if(!newId) throw new Error('no job id came back'); await saveJobLink('ss-'+newId,sheetToLink); }
+            catch(e){ noteProblem('the Smartsheet link wasn’t saved'+dayTag(i)+' — open the job, click Edit and link it again ('+String(e.message||e).slice(0,80)+')'); }
+          }
+          const c=crewByDay[i];
+          if(c.lead.length||c.technicians.length){
+            try{
+              if(!newId) throw new Error('no job id came back');
+              btn.textContent='Assigning crew'+(days.length>1?' '+(i+1)+'/'+days.length:'')+'…';
+              const r=await saveCrewFor('ss-'+newId,c.lead,c.technicians,true);
+              const un=(r&&r.unresolved)||[];
+              if(un.length) noteProblem('no email on file for '+un.join(', ')+', so they weren’t added to the crew');
+            }catch(e){ noteProblem('the crew wasn’t saved'+dayTag(i)+' — open the job and use Assign crew ('+String(e.message||e).slice(0,80)+')'); }
+          }
         }
-        if(sheetToLink){
-          try{ if(!newId) throw new Error('no job id came back'); await saveJobLink('ss-'+newId,sheetToLink); }
-          catch(e){ problems.push('the Smartsheet link wasn’t saved — open the job, click Edit and link it again ('+String(e.message||e).slice(0,80)+')'); }
-        }
-        if(crewLead.length||crewTechs.length){
-          try{
-            if(!newId) throw new Error('no job id came back');
-            btn.textContent='Assigning crew…';
-            const r=await saveCrewFor('ss-'+newId,crewLead,crewTechs);
-            const un=(r&&r.unresolved)||[];
-            if(un.length) problems.push('no email on file for '+un.join(', ')+', so they weren’t added to the crew');
-          }catch(e){ problems.push('the crew wasn’t saved — open the job and use Assign crew ('+String(e.message||e).slice(0,80)+')'); }
-        }
-        pendingAtts=[]; pendingSheet=undefined; resetPendingCrew();
-        try{ await reloadDispatch(); }catch(_){}
+        btn.textContent='Refreshing…';
+        pendingAtts=[]; pendingSheet=undefined; resetPendingCrew(); resetPendingDays();
+        try{ await refreshFromSmartsheet(); }catch(_){ try{ await reloadDispatch(); }catch(__){} }
         modal=null; renderModalRoot(); refreshActiveView();
-        if(problems.length) alert('Job created, but '+problems.join('; and ')+'.');
+        if(problems.length) alert((days.length>1?days.length+' jobs':'Job')+' created, but '+problems.join('; and ')+'.');
       })();
       return;
     }
+    if(act==='nd-on'){
+      const dEl=document.getElementById('dpf-date'); const first=(dEl&&dEl.value)||toISO(new Date());
+      pendingDays.on=true; pendingDays.calMon=mondayOfIso(first); setPickedDays([first]); return;
+    }
+    if(act==='nd-off'){
+      const first=pendingDays.dates[0]||'';
+      resetPendingDays(); pendingCrew.perDay={}; pendingCrew.day=null;
+      renderDaysBox(); const dEl=document.getElementById('dpf-date'); if(dEl&&first) dEl.value=first;
+      renderNewCrewBox(); renderDupWarning(); return;
+    }
+    if(act==='nd-cal'){ pendingDays.calMon=addDaysIso(pendingDays.calMon,parseInt(el.getAttribute('data-step'),10)||0); renderDaysBox(); return; }
+    if(act==='nd-day'||act==='nd-next'){
+      const cur=pendingDays.dates.slice();
+      let d=el.getAttribute('data-date');
+      if(act==='nd-next'){ if(!cur.length) return; d=addDaysIso(cur[cur.length-1],1); if(cur.indexOf(d)>=0) return;
+        // keep the new day in view
+        if(d>addDaysIso(pendingDays.calMon,13)) pendingDays.calMon=mondayOfIso(d); }
+      const i=cur.indexOf(d);
+      if(i>=0) cur.splice(i,1);
+      else {
+        if(cur.length>=MAX_JOB_DAYS){ const er=document.getElementById('dpf-date-err'); if(er) er.textContent='At most '+MAX_JOB_DAYS+' days at a time.'; return; }
+        cur.push(d);
+      }
+      setPickedDays(cur); return;
+    }
+    if(act==='nc-day'){
+      const d=el.getAttribute('data-date');
+      if(!pendingCrew.perDay[d]) pendingCrew.perDay[d]={lead:pendingCrew.lead.slice(),technicians:pendingCrew.technicians.slice()};
+      pendingCrew.day=d; pendingCrew.open=true; renderDaysBox();
+      const box=document.getElementById('dpf-crew-box'); if(box&&box.scrollIntoView) box.scrollIntoView({block:'nearest',behavior:'smooth'});
+      return;
+    }
+    if(act==='nc-same'){ const d=pendingCrew.day; if(d) delete pendingCrew.perDay[d]; pendingCrew.day=null; renderDaysBox(); return; }
     if(act==='assign-open'){ const jj=jobById(el.getAttribute('data-id')); modal={type:'assign',id:el.getAttribute('data-id'),orig:jj?{lead:(jj.lead||[]).slice(),technicians:(jj.technicians||[]).slice()}:{lead:[],technicians:[]}}; renderModalRoot(); suggLoad(modal.id); return; }
     if(act==='nc-toggle'){ pendingCrew.open=!pendingCrew.open; renderNewCrewBox(); return; }
     if(act==='nc-tech'||act==='nc-lead'||act==='nc-remove'){
       const nm=el.getAttribute('data-name');
       const flip=(arr)=>{ const i=arr.indexOf(nm); if(i>=0) arr.splice(i,1); else arr.push(nm); };
-      if(act==='nc-tech') flip(pendingCrew.technicians);
-      else if(act==='nc-lead') flip(pendingCrew.lead);
-      else { pendingCrew.lead=pendingCrew.lead.filter(n=>n!==nm); pendingCrew.technicians=pendingCrew.technicians.filter(n=>n!==nm); }
-      renderNewCrewBox(); return;
+      const c=crewCtx(); // all days, or the day the picker is on
+      if(act==='nc-tech') flip(c.technicians);
+      else if(act==='nc-lead') flip(c.lead);
+      else { c.lead=c.lead.filter(n=>n!==nm); c.technicians=c.technicians.filter(n=>n!==nm); }
+      if(isMultiDay()) renderDaysBox(); else renderNewCrewBox(); // the day list shows crew counts
+      return;
     }
     if(act==='delete-open'){ const j=jobById(el.getAttribute('data-id')); if(j){ modal={type:'confirmdelete',job:j}; renderModalRoot(); } return; }
     if(act==='delete-cancel'){ const j=jobById(el.getAttribute('data-id')); modal={type:'detail',job:j}; renderModalRoot(); return; }
@@ -8766,13 +8929,15 @@ const JCITDispatch=(function(){
       // Closing the assign modal without saving reverts any pending crew edits
       // back to the last-saved state so they don't linger in the local view.
       if(modal&&modal.type==='assign'&&modal.orig){ const j=jobById(modal.id); if(j){ j.lead=modal.orig.lead.slice(); j.technicians=modal.orig.technicians.slice(); } }
-      pendingAtts=[]; pendingSheet=undefined; resetPendingCrew(); modal=null; renderModalRoot(); return; }
+      pendingAtts=[]; pendingSheet=undefined; resetPendingCrew(); resetPendingDays(); modal=null; renderModalRoot(); return; }
   }
   // Typing in the job form: clear a field's red "missing" mark as soon as it's
   // filled, and keep the same-day duplicate warning current.
   function onInput(e){
     const t=e.target; if(!t||!t.id||t.id.indexOf('dpf-')!==0) return;
     t.classList.remove('dpf-invalid');
+    // A picked day's own start time (multi-day New job).
+    if(t.classList.contains('dpf-daytime')){ const d=t.id.slice('dpf-daytime-'.length); if(t.value) pendingDays.times[d]=t.value; else delete pendingDays.times[d]; return; }
     if(t.id==='dpf-project'){ const er=document.getElementById('dpf-project-err'); if(er) er.textContent=''; }
     if(t.id==='dpf-date'){ const er=document.getElementById('dpf-date-err'); if(er) er.textContent=''; }
     if(t.id==='dpf-address'||t.id==='dpf-start'){
@@ -8784,6 +8949,13 @@ const JCITDispatch=(function(){
   function onChange(e){
     if(e.target&&e.target.id==='dp-status'){ statusChosen(e.target); return; }
     if(e.target&&e.target.id==='dpf-date'){ renderDupWarning(); if(pendingCrew.open) renderNewCrewBox(); return; }
+    if(e.target&&e.target.id==='dpf-crew-day'){
+      // Multi-day crew picker: switch between "all days" and one day's own crew
+      // (a day gets its own crew, copied from the all-days crew, when first picked).
+      const d=e.target.value||null;
+      if(d&&!pendingCrew.perDay[d]) pendingCrew.perDay[d]={lead:pendingCrew.lead.slice(),technicians:pendingCrew.technicians.slice()};
+      pendingCrew.day=d; renderDaysBox(); return;
+    }
     if(e.target&&e.target.id==='dp-worker-select'){ crewSelectedWorker=e.target.value; renderCrewView(); return; }
     if(e.target&&e.target.id==='dpf-file'){
       const MAX=25*1024*1024; const rejected=[];
