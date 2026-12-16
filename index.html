@@ -159,6 +159,61 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .cp-over{background:var(--unavail-bg);color:var(--unavail-text)}
 .cp-need{font-size:12.5px;margin-top:4px}
 @media(max-width:640px){.cp-row{grid-template-columns:1fr}.cp-badge{justify-self:start}}
+.sf-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 12px;align-items:end;margin-bottom:12px}
+.sf-form label{display:block;font-size:12px;font-weight:600;color:var(--text2);margin-bottom:4px}
+.sf-form input,.sf-form select{width:100%;padding:8px 10px;border-radius:8px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text);font:inherit;font-size:14px}
+.sf-chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text2);padding-bottom:8px}
+.sf-chk input{width:auto}
+.sf-fill{font-size:12.5px;color:var(--green-dark);margin:-4px 0 10px}
+.sf-verdict{border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:12px;font-size:14px;background:var(--surface2);color:var(--text)}
+.sf-verdict.sf-ok{background:var(--green-light);color:var(--green-dark)}
+.sf-verdict.sf-short{background:var(--unavail-bg);color:var(--unavail-text)}
+.sf-verdict b{font-weight:700}
+.sf-team{border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:12px;background:var(--surface)}
+.sf-team h4{margin:0 0 6px;font-size:13px}
+.sf-chips{display:flex;gap:6px;flex-wrap:wrap}
+.sf-chip{font-size:12.5px;padding:3px 10px;border-radius:12px;background:var(--surface2);color:var(--text)}
+.sf-chip small{color:var(--text3);margin-left:4px}
+.sf-gap{font-size:12.5px;margin-top:6px;color:var(--text2)}
+.sf-cell{display:inline-block;min-width:30px;padding:3px 6px;border-radius:6px;font-weight:700;font-size:13px}
+.sf-good{background:var(--green-light);color:var(--green-dark)}
+.sf-caution{background:var(--warn-bg);color:var(--warn)}
+.sf-avoid{background:var(--unavail-bg);color:var(--unavail-text)}
+.sf-sub{display:block;font-size:11.5px;font-weight:400;color:var(--text3)}
+.sf-tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;background:var(--surface2);color:var(--text2);margin-left:4px;font-weight:500}
+.sf-tag.sf-on{background:var(--green-light);color:var(--green-dark)}
+.sf-tag.sf-amber{background:var(--warn-bg);color:var(--warn)}
+.sf-cov td{font-weight:700;background:var(--surface2)}
+.sf-cov .sf-low{color:var(--unavail-text)}
+.sf-teamrow td:first-child{box-shadow:inset 3px 0 0 var(--green)}
+.mw-pk{display:block;margin-top:5px;font:inherit;font-size:11px;font-weight:600;color:var(--green-dark);background:none;border:1px solid var(--border2);border-radius:6px;padding:1px 6px;cursor:pointer;text-transform:none;letter-spacing:0}
+.dp-modal.pkt-modal{max-width:780px}
+.pkt-person{margin:0 0 20px}
+.pkt-person>h3{margin:0 0 8px;font-size:16px}
+.pkt-job{border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:10px;background:var(--surface)}
+.pkt-hd{display:flex;gap:10px;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
+.pkt-time{font-weight:700;font-variant-numeric:tabular-nums}
+.pkt-proj{font-size:16px;font-weight:700;margin:2px 0}
+.pkt-meta{font-size:12.5px;color:var(--text3)}
+.pkt-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 10px;font-size:13.5px;padding:5px 0;border-top:1px solid var(--border)}
+.pkt-row>b{font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;padding-top:1px}
+.pkt-txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.pkt-drive{font-size:12.5px;color:var(--text2);margin:-4px 0 10px 4px}
+.pkt-drive.late{color:var(--unavail-text);font-weight:600}
+.pkt-drive.tight{color:var(--warn);font-weight:600}
+.pkt-links{display:flex;gap:6px 14px;flex-wrap:wrap}
+.pkt-empty{color:var(--text3);font-size:13.5px;padding:6px 0}
+.pkt-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pkt-foot{font-size:11.5px;color:var(--text3);margin-top:6px}
+@media(max-width:560px){.pkt-row{grid-template-columns:1fr}.pkt-row>b{padding-top:6px}}
+.pkt-print-only{display:none}
+#fm-print .pkt-print-only{display:inline!important}
+#fm-print .pkt-noprint{display:none!important}
+#fm-print .pkt-page{page-break-after:always}
+#fm-print .pkt-page:last-child{page-break-after:auto}
+#fm-print .pkt-person,#fm-print .pkt-person *{color:#000!important;background:transparent!important;border-color:#999!important}
+#fm-print .pkt-job{page-break-inside:avoid}
+#fm-print .pkt-row>b{color:#444!important}
 .mw-sum{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
 .mw-pill{background:var(--surface2);border-radius:14px;padding:3px 11px;font-size:12.5px;color:var(--text2)}
 .mw-pill b{color:var(--text)}
@@ -7039,7 +7094,8 @@ function mgrSubTabsHtml(){
       <button class="mgr-sub-tab ${mgrMode==='dispatch'?'active':''}" onclick="setMgrMode('dispatch')">Dispatch</button>
       <button class="mgr-sub-tab ${mgrMode==='reports'?'active':''}" onclick="setMgrMode('reports')">Project reports</button>${currentUserIsEditor?`
       <button class="mgr-sub-tab ${mgrMode==='workload'?'active':''}" onclick="setMgrMode('workload')">Workload</button>
-      <button class="mgr-sub-tab ${mgrMode==='capacity'?'active':''}" onclick="setMgrMode('capacity')">Capacity</button>`:''}${currentUserIsTester?`
+      <button class="mgr-sub-tab ${mgrMode==='capacity'?'active':''}" onclick="setMgrMode('capacity')">Capacity</button>
+      <button class="mgr-sub-tab ${mgrMode==='staffing'?'active':''}" onclick="setMgrMode('staffing')">Staffing</button>`:''}${currentUserIsTester?`
       <button class="mgr-sub-tab ${mgrMode==='tech'?'active':''}" onclick="setMgrMode('tech')">Tech tracking</button>`:''}${currentUserIsEditor?`
       <button class="mgr-sub-tab ${mgrMode==='feedback'?'active':''}" onclick="setMgrMode('feedback')">Feedback${fbBadgeHtml()}</button>
       <button class="mgr-sub-tab ${mgrMode==='swaps'?'active':''}" onclick="setMgrMode('swaps')">Swaps${swBadgeHtml()}</button>
@@ -7053,7 +7109,7 @@ async function renderManager(){
   if(mgrMode==='feedback'&&!currentUserIsEditor) mgrMode='dispatch'; // Manager view people only
   if(mgrMode==='swaps'&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='problems'&&!currentUserIsEditor) mgrMode='dispatch';
-  if((mgrMode==='workload'||mgrMode==='capacity')&&!currentUserIsEditor) mgrMode='dispatch';
+  if((mgrMode==='workload'||mgrMode==='capacity'||mgrMode==='staffing')&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='access'&&!currentUserIsAccessAdmin) mgrMode='dispatch'; // Azure editors only
   await ensureAvailabilityLoaded(selectedWeekKey);
   let names=getNames();
@@ -7086,6 +7142,12 @@ async function renderManager(){
     subLbl.textContent='Workload · Week of '+week.label;
     el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="wl-root"></div>`;
     wlShow();
+    return;
+  }
+  if(mgrMode==='staffing'){
+    subLbl.textContent='Staffing plan · who is free for a project';
+    el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="sf-root"></div>`;
+    sfShow();
     return;
   }
   if(mgrMode==='capacity'){
@@ -7762,6 +7824,8 @@ const JCITDispatch=(function(){
     return upcoming.concat(past).slice(0,10).map(function(j){ return {id:j.id,project:j.project||'',client:j.client||'',date:j.date||'',startTime:j.startTime||'',cancelled:!!j.cancelled,crew:crewOf(j).map(function(c){ return c.name; })}; });
   }
   async function rosterNames(){ await ensureLoaded(); return state.workers.filter(function(w){ return w.active; }).map(function(w){ return w.name; }); }
+  // What the Staffing tab needs to prefill a project: just the planning fields of each job.
+  async function planningJobs(){ await ensureLoaded(); return state.jobs.map(function(j){ return {project:j.project,date:j.date,crewSize:j.crewSize,startTime:j.startTime,duration:j.duration,cancelled:!!j.cancelled}; }); }
   function openJobDetail(id){ const j=jobById(id); if(!j) return false; modal={type:'detail',job:j}; renderModalRoot(); return true; }
   // Same-day jobs a person is already on (for the swap picker and the manager's approval card).
   function sameDayJobs(name,date,exceptId){
@@ -9051,7 +9115,7 @@ const JCITDispatch=(function(){
     }));
   }
 
-  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch, openJob: openJobDetail, searchAll: searchAllJobs, rosterNames: rosterNames };
+  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch, openJob: openJobDetail, searchAll: searchAllJobs, rosterNames: rosterNames, planningJobs: planningJobs, mapQuery: mapQuery, isOnlineLocation: isOnlineLocation };
 })();
 
 async function renderCrewView(){
@@ -10984,7 +11048,7 @@ function mwPaint(){
   days.forEach(function(x){
     const i=d.dates.indexOf(x.date), tr={};
     x.travel.forEach(function(t){ tr[t.from]=t; });
-    h+='<div class="mw-day"><div class="mw-dn">'+dn[i]+'<b>'+esc(x.date.slice(5).replace('-','/'))+'</b></div><div>';
+    h+='<div class="mw-day"><div class="mw-dn">'+dn[i]+'<b>'+esc(x.date.slice(5).replace('-','/'))+'</b><button class="mw-pk" data-date="'+esc(x.date)+'" onclick="pktOpenEl(this)" title="Everything you need for this day on one page">Packet</button></div><div>';
     x.jobs.forEach(function(j){
       const time=(j.startTime||'Time not set')+(j.endLabel?' – '+j.endLabel:'');
       h+='<button class="mw-job" data-id="'+esc(j.id)+'" onclick="wlOpenJob(this.getAttribute(\'data-id\'))"><span class="mw-t">'+esc(j.project||'(no name)')+'</span>'
@@ -11007,7 +11071,7 @@ const TIP_LIB={
   tech:{who:'all',title:'Your availability',items:[
     'Everything is open by default. Tap a time slot to mark when you can\'t work, and add a note for a day to say why.',
     '"Save this week as my default" fills in every week you haven\'t touched yet.',
-    '"My week" shows your jobs, hours and drive times for the week you picked.',
+    '"My week" shows your jobs, hours and drive times for the week you picked. "Packet" on a day gathers the address, who to ask for, the crew, notes and files on one page you can print.',
     'On a phone you stay signed in. On a shared device, turn off "Stay signed in" or use "Sign out" in the ⚙ menu.']},
   crew:{who:'all',title:'Crew calendar',items:[
     'Tap a job for the details, and start the daily report from it.',
@@ -11015,6 +11079,8 @@ const TIP_LIB={
     'The bell shows your job alerts. The magnifier (or Ctrl+K) searches jobs, people and plans.']},
   manager:{who:'editor',title:'Manager view',items:[
     'Workload and Capacity show who is over their hours and whether the crew can cover the weeks ahead.',
+    'Staffing answers "I need 6 people for 4 days": who is free every day, who is free some days, and where you are short. It changes nothing.',
+    'Day packets in Workload give each person (or everyone) a one-page packet for a day, ready to print.',
     'Assigning someone warns you first if it would mean overtime, a double booking or a drive that does not fit.',
     'In Assign crew, "Suggested crew" lists who is free and has the lightest week for that job. Nothing changes until you press Save crew.',
     'Open any job to set its status.']}
@@ -11037,16 +11103,20 @@ function tourSteps(){
   const s=[
     {t:'Welcome to the crew site',b:['This is where the crew calendar, your availability and your job alerts live.','A short tour: four quick stops. You can bring it back any time from the ⓘ menu at the top (Help and tips).','On a phone you stay signed in. If the phone is shared, turn off "Stay signed in" or use "Sign out" in the ⚙ menu.']},
     {t:'Your availability',b:['Everything is open by default. Mark the times you can\'t work and add a note for a day if you want to say why.','Save a standing default week and it fills in the weeks you haven\'t touched.']},
-    {t:'Your jobs',b:['The Crew calendar shows every job. Open one to see the crew and the details.','Open a job to start its daily report. "My week" on the availability tab adds up your hours and drive times.']},
+    {t:'Your jobs',b:['The Crew calendar shows every job. Open one to see the crew and the details.','Open a job to start its daily report. "My week" on the availability tab adds up your hours and drive times, and "Packet" on a day puts everything for that day on one page.']},
     {t:'Alerts and swaps',b:['The bell tells you when you\'re added to a job or one of yours changes. Installed on your phone, it can notify you too.','If you can\'t make a job, "Ask someone to cover" sends it to another tech; a manager approves it.']}
   ];
-  if(currentUserIsEditor) s.push({t:'For managers',b:['Manager view has Workload and Capacity, plus Search (Ctrl+K) for anything.','Assigning crew shows a "Suggested crew" list and warns you about overtime, double bookings and drives that do not fit. Open a job to set its status.']});
+  if(currentUserIsEditor) s.push({t:'For managers',b:['Manager view has Workload, Capacity and Staffing (who is free for a multi-day project), plus Search (Ctrl+K) for anything.','Assigning crew shows a "Suggested crew" list and warns you about overtime, double bookings and drives that do not fit. Open a job to set its status.']});
   return s;
 }
 // ── What's new: a short note the first time someone opens the site after a release (newest first) ─────────────
 // Add a new entry at the TOP of this list with each release. People who have never seen the welcome tour don't get it
 // (the tour is their introduction); everyone else sees only the releases newer than the last one they dismissed.
 const WHATS_NEW=[
+  {id:'2026-12-16',date:'Dec 16',items:[
+    {t:'Day packet. In My week, "Packet" on a day gathers that day\'s address, who to ask for, the crew, work order notes, what to bring and the project files on one page you can print.'},
+    {who:'editor',t:'Staffing plan. Manager view has a new Staffing tab: say how many people a project needs and for which days, and it shows who is free every day, who is free some days, and where you are short. It changes nothing.'},
+    {who:'editor',t:'Day packets from Workload. Open a person\'s day, or print the packets for everyone working a day.'}]},
   {id:'2026-12-15',date:'Dec 15',items:[
     {who:'editor',t:'Suggested crew. When you assign crew to a job, a list at the top shows who is free and has the lightest week for it. Nothing changes until you press Save crew.'},
     {t:'Stay signed in. On a phone you now stay signed in after closing the app. On a shared device, turn it off or use Sign out in the ⚙ menu.'},
@@ -11107,7 +11177,7 @@ function dlgKeys(ov,close){
   const box=function(){ return ov.querySelector('.dp-modal'); };
   const onKey=function(e){
     if(!document.body.contains(ov)){ document.removeEventListener('keydown',onKey,true); return; }
-    if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); return; }
+    if(e.key==='Escape'){ const top=document.querySelectorAll('.dp-overlay'); if(top.length&&top[top.length-1]!==ov) return; /* something opened on top of this dialog (e.g. a file viewer): it closes itself first */ e.preventDefault(); e.stopPropagation(); close(); return; }
     if(e.key==='Tab'&&box()){
       const f=[].slice.call(box().querySelectorAll('button,[href],input,select,textarea')).filter(function(x){ return !x.disabled; });
       if(!f.length) return;
@@ -11177,7 +11247,9 @@ function wlPaint(){
   const pill=function(txt,n,cls){ return '<span class="wl-pill'+(n?' '+cls:'')+'"><b>'+n+'</b> '+txt+'</span>'; };
   let h='<div class="wl-pills"><span class="wl-pill"><b>'+s.jobs+'</b> jobs</span><span class="wl-pill"><b>'+s.totalHours+'</b> scheduled person-hours</span>'
     +pill('over '+t.WEEK_WARN+' h',s.overtime,'wl-amber')+pill('double-booked',s.doubleBooked,'wl-bad')+pill('booked while unavailable',s.unavailableClashes,'wl-bad')+pill('without availability',s.noAvailability,'wl-amber')+'</div>';
-  h+='<div class="wl-tools"><label><input type="checkbox" '+(wl.issuesOnly?'checked ':'')+'onchange="wlIssuesOnly(this.checked)"/> Only people with something to look at</label>'+(wl.loading?'<span>Refreshing…</span>':'')+'</div>';
+  if(!wl.pkDay||d.dates.indexOf(wl.pkDay)<0){ const td=new Date(), ti=td.getFullYear()+'-'+String(td.getMonth()+1).padStart(2,'0')+'-'+String(td.getDate()).padStart(2,'0'); wl.pkDay=d.dates.indexOf(ti)>=0?ti:d.dates[0]; }
+  h+='<div class="wl-tools"><label><input type="checkbox" '+(wl.issuesOnly?'checked ':'')+'onchange="wlIssuesOnly(this.checked)"/> Only people with something to look at</label>'+(wl.loading?'<span>Refreshing…</span>':'')
+    +'<span>Day packets for <select aria-label="Day for the packets" onchange="wl.pkDay=this.value">'+d.dates.map(function(dt,i){ return '<option value="'+esc(dt)+'"'+(dt===wl.pkDay?' selected':'')+'>'+WL_DAYS[i]+' '+esc(dt.slice(5).replace('-','/'))+'</option>'; }).join('')+'</select> <button class="btn btn-sm" onclick="pktOpen({date:wl.pkDay,all:true})">Everyone</button></span></div>';
   const rows=d.techs.filter(function(x){ return !wl.issuesOnly||x.flags.length; });
   h+='<div class="wl-wrap"><table class="wl-table"><thead><tr><th>Person</th>'+d.dates.map(function(dt,i){ return '<th>'+WL_DAYS[i]+'<br/><span style="font-weight:400">'+esc(dt.slice(5).replace('-','/'))+'</span></th>'; }).join('')+'<th>Total</th><th style="text-align:left">To look at</th></tr></thead><tbody>';
   if(!rows.length) h+='<tr><td colspan="10" style="text-align:center;padding:18px;color:var(--text3)">'+(wl.issuesOnly?'Nothing to look at this week.':'No active crew.')+'</td></tr>';
@@ -11196,7 +11268,7 @@ function wlPaint(){
     if(open){
       h+='<tr class="wl-det"><td colspan="10">'+(x.days.some(function(dd){ return dd.jobs.length; })?x.days.map(function(dd,i){
         if(!dd.jobs.length) return '';
-        return '<div class="wl-det-day"><b>'+WL_DAYS[i]+' '+esc(dd.date.slice(5).replace('-','/'))+'</b> '+dd.jobs.map(function(j){
+        return '<div class="wl-det-day"><b>'+WL_DAYS[i]+' '+esc(dd.date.slice(5).replace('-','/'))+'<br/><button class="wl-job" data-date="'+esc(dd.date)+'" data-name="'+esc(x.name)+'" onclick="pktOpenEl(this)">Packet</button></b> '+dd.jobs.map(function(j){
           const bad=dd.overlaps.some(function(p){ return p.indexOf(j.id)>=0; })||dd.unavailableClash.indexOf(j.id)>=0;
           return '<span>'+esc(j.startTime||'time not set')+' · <button class="wl-job" data-id="'+esc(j.id)+'" onclick="wlOpenJob(this.getAttribute(\'data-id\'))">'+esc(j.project||'(no name)')+'</button> · '+j.hours+' h'+(j.estimated?' (estimated)':'')+(bad?' ⚠':'')+(j.lead?' · lead':'')+'</span>';
         }).join('<br/><b></b>')+(dd.travel||[]).filter(function(t){ return t.status!=='ok'; }).map(function(t){ return '<br/><b></b><span class="'+(t.status==='late'?'wl-hi':'wl-warn')+'">🚗 about '+t.driveMin+' min to '+esc(t.toProject||'the next job')+', '+Math.max(0,t.gapMin)+' min between jobs'+(t.status==='late'?' (not enough time)':' (tight)')+'</span>'; }).join('')+'</div>';
@@ -11238,6 +11310,235 @@ function cpPaint(){
       +'</div><div><span class="cp-badge cp-'+w.status+'">'+esc(label)+'</span></div></div>';
   });
   root.innerHTML=h+'</div>';
+}
+
+// ── Manager view → Staffing: "I need N people for these days. Who is free, and where are we short?" ──────────
+// Editors only (it reads everyone's hours and availability). Read-only: it never changes a job. Server:
+// api/src/functions/staffing.js and lib/staffing.js, which use the same numbers as Workload and Suggested crew.
+// The grid asks, for each person and each working day, "what would a full day of this work do to them?":
+// ✓ free, ! possible but a long day or an unchecked clash, ✕ marked unavailable or already on another job then.
+const sf={form:{need:'3',start:'',end:'',weekdays:true,startTime:'8:00 AM',hours:'8',project:''},data:null,busy:false,err:'',seq:0,projects:{},open:{},hideNone:true,fill:''};
+function sfIso(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function sfDay(s){
+  s=String(s||'').trim(); let m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s); if(m) return m[1]+'-'+m[2]+'-'+m[3];
+  m=/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s); if(m) return (m[3].length===2?'20'+m[3]:m[3])+'-'+('0'+m[1]).slice(-2)+'-'+('0'+m[2]).slice(-2);
+  return '';
+}
+function sfLbl(iso){ const d=new Date(iso+'T12:00:00'); return d.toLocaleDateString('en-US',{weekday:'short'})+' '+(d.getMonth()+1)+'/'+d.getDate(); }
+function sfSet(k,v){ sf.form[k]=v; }
+function sfFormHtml(){
+  const f=sf.form;
+  return '<div class="sf-form">'
+    +'<div style="grid-column:1/-1"><label for="sf-project">Project (optional)</label><input id="sf-project" list="sf-projects" value="'+esc(f.project)+'" placeholder="Pick a project on the calendar to fill in the dates, or leave blank" onchange="sfPick(this.value)" autocomplete="off"/><datalist id="sf-projects"></datalist></div>'
+    +'<div><label for="sf-need">People needed</label><input id="sf-need" type="number" min="1" max="40" value="'+esc(f.need)+'" oninput="sfSet(\'need\',this.value)"/></div>'
+    +'<div><label for="sf-start">First day</label><input id="sf-start" type="date" value="'+esc(f.start)+'" oninput="sfSet(\'start\',this.value)"/></div>'
+    +'<div><label for="sf-end">Last day</label><input id="sf-end" type="date" value="'+esc(f.end)+'" oninput="sfSet(\'end\',this.value)"/></div>'
+    +'<div><label for="sf-time">Start time</label><input id="sf-time" value="'+esc(f.startTime)+'" oninput="sfSet(\'startTime\',this.value)"/></div>'
+    +'<div><label for="sf-hours">Hours a day</label><input id="sf-hours" type="number" min="1" max="16" step="0.5" value="'+esc(f.hours)+'" oninput="sfSet(\'hours\',this.value)"/></div>'
+    +'<label class="sf-chk"><input id="sf-wd" type="checkbox"'+(f.weekdays?' checked':'')+' onchange="sfSet(\'weekdays\',this.checked)"/> Skip weekends</label>'
+    +'<div><button class="btn btn-primary" id="sf-go" onclick="sfRun()">Check who is free</button></div></div>'
+    +'<div class="sf-fill" id="sf-fill" role="status">'+esc(sf.fill)+'</div>';
+}
+async function sfShow(){
+  const root=document.getElementById('sf-root'); if(!root) return;
+  if(!sf.form.start){ const t=new Date(), e=new Date(t); e.setDate(e.getDate()+4); sf.form.start=sfIso(t); sf.form.end=sfIso(e); }
+  sf.data=null; sf.err=''; sf.busy=false; sf.open={}; sf.seq++;
+  root.innerHTML=sfFormHtml()+'<div id="sf-out"></div>';
+  sfFillList();
+  try{ const jobs=await JCITDispatch.planningJobs(); sfIndex(jobs); sfFillList(); }catch(_){ /* the list is a convenience; typing a project still works */ }
+}
+// Upcoming jobs grouped by project: the first stretch (within 31 days of the first upcoming day) is what gets prefilled.
+function sfIndex(jobs){
+  const today=sfIso(new Date()), by={};
+  (jobs||[]).forEach(function(j){
+    const day=sfDay(j.date), name=String(j.project||'').trim();
+    if(!day||!name||j.cancelled||day<today) return;
+    const k=name.toLowerCase(); (by[k]||(by[k]={name:name,list:[]})).list.push({day:day,crew:Number(j.crewSize)||0,start:String(j.startTime||''),dur:parseFloat(j.duration)||0});
+  });
+  sf.projects={};
+  Object.keys(by).forEach(function(k){
+    const l=by[k].list.sort(function(a,b){ return a.day<b.day?-1:(a.day>b.day?1:0); });
+    const first=l[0].day, lim=new Date(first+'T12:00:00'); lim.setDate(lim.getDate()+30); const limIso=sfIso(lim);
+    const win=l.filter(function(x){ return x.day<=limIso; });
+    const weekend=win.some(function(x){ const g=new Date(x.day+'T12:00:00').getDay(); return g===0||g===6; });
+    sf.projects[k]={name:by[k].name,start:first,end:win[win.length-1].day,crew:Math.max.apply(null,win.map(function(x){ return x.crew; })),startTime:win[0].start,hours:Math.max.apply(null,win.map(function(x){ return x.dur; })),jobs:win.length,weekend:weekend};
+  });
+}
+function sfFillList(){ const dl=document.getElementById('sf-projects'); if(dl) dl.innerHTML=Object.keys(sf.projects).sort().map(function(k){ return '<option value="'+esc(sf.projects[k].name)+'"></option>'; }).join(''); }
+// Picking a project that is on the calendar fills the dates, crew size and time; anything can be changed afterwards.
+function sfPick(v){
+  sf.form.project=v; const p=sf.projects[String(v||'').trim().toLowerCase()];
+  if(!p){ sf.fill=''; const n=document.getElementById('sf-fill'); if(n) n.textContent=''; return; }
+  sf.form.start=p.start; sf.form.end=p.end;
+  if(p.crew>0) sf.form.need=String(p.crew);
+  if(p.startTime&&/\d/.test(p.startTime)) sf.form.startTime=p.startTime;
+  if(p.hours>0&&p.hours<=16) sf.form.hours=String(p.hours);
+  if(p.weekend){ sf.form.weekdays=false; const wd=document.getElementById('sf-wd'); if(wd) wd.checked=false; } // a weekend job needs weekends counted
+  sf.fill='Filled in from the calendar: '+p.jobs+' job'+(p.jobs===1?'':'s')+' from '+sfLbl(p.start)+' to '+sfLbl(p.end)+'; the time is the first job\'s and the hours the longest day\'s'+(p.weekend?'; weekends are included':'')+'. Change anything you like. Jobs already on the calendar for this project are treated as the plan, so the people on them show as free for it.';
+  [['sf-need','need'],['sf-start','start'],['sf-end','end'],['sf-time','startTime'],['sf-hours','hours']].forEach(function(x){ const i=document.getElementById(x[0]); if(i) i.value=sf.form[x[1]]; });
+  const n=document.getElementById('sf-fill'); if(n) n.textContent=sf.fill;
+}
+async function sfRun(){
+  const f=sf.form, my=++sf.seq;
+  sf.busy=true; sf.err=''; sf.open={}; sfPaint();
+  try{
+    const token=await getApiToken();
+    const res=await fetch('/api/staffing/plan',{method:'POST',headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},body:JSON.stringify({need:Number(f.need),startDate:f.start,endDate:f.end,weekdaysOnly:!!f.weekdays,startTime:f.startTime,hours:Number(f.hours),project:f.project})});
+    let d=null; try{ d=await res.json(); }catch(_){}
+    if(my!==sf.seq) return;
+    if(!res.ok) throw new Error((d&&d.error)||('Request failed ('+res.status+')'));
+    sf.data=d;
+  }catch(e){ if(my!==sf.seq) return; sf.data=null; sf.err=String(e.message||e).slice(0,160); }
+  sf.busy=false; sfPaint();
+}
+function sfToggle(n){ sf.open[n]=!sf.open[n]; sfPaint(); }
+function sfHideNone(on){ sf.hideNone=!!on; sfPaint(); }
+function sfSub(p,n){
+  if(p.availableDays===0) return 'can not do any of these days';
+  return (p.availableDays===n?'all '+n+' days':p.availableDays+' of '+n+' days');
+}
+function sfPaint(){
+  const out=document.getElementById('sf-out'), go=document.getElementById('sf-go'); if(!out||mgrMode!=='staffing') return;
+  if(go){ go.disabled=sf.busy; go.textContent=sf.busy?'Checking…':'Check who is free'; }
+  if(sf.err){ out.innerHTML='<div class="empty"><p>'+esc(sf.err)+'</p></div>'; return; }
+  const d=sf.data; if(!d){ out.innerHTML=sf.busy?'<div class="empty"><p>Checking…</p></div>':''; return; }
+  const s=d.summary, n=d.days.length, need=d.need;
+  let h='';
+  const covered=s.wholeStretch>=need;
+  const shortTxt=d.team.shortDays.map(function(x){ return sfLbl(x.date)+' ('+x.have+' of '+x.need+')'; });
+  h+='<div class="sf-verdict '+(covered?'sf-ok':'sf-short')+'" role="status">'
+    +(covered?'<b>Covered.</b> '+s.wholeStretch+' '+(s.wholeStretch===1?'person can':'people can')+' do all '+n+' day'+(n===1?'':'s')+'; you need '+need+'.'+(s.perfect<need?' Some of them have a long day or overtime to look at.':'')+(s.notSubmitted?' '+s.notSubmitted+' '+(s.notSubmitted===1?'has':'have')+' not submitted availability for all of these days and '+(s.notSubmitted===1?'is':'are')+' counted as free.':'')
+      :'<b>Short.</b> Only '+s.wholeStretch+' '+(s.wholeStretch===1?'person can':'people can')+' do every day; you need '+need+'.'+(shortTxt.length?' Short on: '+esc(shortTxt.join(', '))+'.':''))
+    +'</div>';
+  h+='<div class="wl-pills"><span class="wl-pill"><b>'+n+'</b> working day'+(n===1?'':'s')+'</span><span class="wl-pill"><b>'+need+'</b> needed</span><span class="wl-pill"><b>'+s.wholeStretch+'</b> free all days</span>'
+    +'<span class="wl-pill'+(s.partial?' wl-amber':'')+'"><b>'+s.partial+'</b> free some days</span><span class="wl-pill"><b>'+s.none+'</b> not free at all</span>'
+    +(s.notSubmitted?'<span class="wl-pill wl-amber"><b>'+s.notSubmitted+'</b> without availability</span>':'')
+    +(d.project&&s.plannedJobs?'<span class="wl-pill"><b>'+s.plannedJobs+'</b> calendar job'+(s.plannedJobs===1?'':'s')+' for this project</span>':'')+'</div>';
+  h+='<div class="sf-team"><h4>Suggested crew'+(d.team.names.length?': the '+d.team.names.length+' best fit'+(d.team.names.length===1?'':'s')+(d.team.unfilled?' (you need '+need+')':''):'')+'</h4><div class="sf-chips">'
+    +(d.team.names.length?d.team.names.map(function(nm){ const p=d.people.find(function(x){ return x.name===nm; }); return '<span class="sf-chip">'+esc(nm)+'<small>'+esc(sfSub(p,n))+(p.onProjectDays?' · on this project':'')+'</small></span>'; }).join(''):'<span class="sf-chip">Nobody is free for any of these days</span>')
+    +'</div>'
+    +d.team.shortDays.map(function(x){ return '<div class="sf-gap"><b>'+esc(sfLbl(x.date))+'</b>: only '+x.have+' of '+x.need+' of this crew can work. '+(x.fillers.length?'Also free that day: '+esc(x.fillers.join(', '))+'.':'Nobody else is free that day.')+'</div>'; }).join('')
+    +'<div class="sf-gap" style="color:var(--text3)">Nothing is assigned. To staff the jobs, open each one and use Assign crew; its Suggested crew list works the same way.</div></div>';
+  if(s.none) h+='<div class="wl-tools"><label><input type="checkbox" '+(sf.hideNone?'checked ':'')+'onchange="sfHideNone(this.checked)"/> Hide the '+s.none+' '+(s.none===1?'person':'people')+' who can not do any of these days</label></div>';
+  const teamSet={}; d.team.names.forEach(function(x){ teamSet[x]=1; });
+  const rows=d.people.filter(function(p){ return !(sf.hideNone&&p.tier===3); });
+  h+='<div class="wl-wrap"><table class="wl-table" style="min-width:'+(230+n*62)+'px"><thead><tr><th>Person</th>'+d.days.map(function(x){ return '<th>'+esc(x.dow)+'<br/><span style="font-weight:400">'+esc(x.date.slice(5).replace('-','/'))+'</span></th>'; }).join('')+'</tr></thead><tbody>';
+  if(!rows.length) h+='<tr><td colspan="'+(n+1)+'" style="text-align:center;padding:18px;color:var(--text3)">Nobody can do any of these days.</td></tr>';
+  rows.forEach(function(p){
+    const open=!!sf.open[p.name];
+    h+='<tr'+(teamSet[p.name]?' class="sf-teamrow"':'')+'><td><button class="wl-name" aria-expanded="'+open+'" data-n="'+esc(p.name)+'" onclick="sfToggle(this.getAttribute(\'data-n\'))">'+(open?'▾ ':'▸ ')+esc(p.name)+'</button>'
+      +(p.onProjectDays?'<span class="sf-tag sf-on">on this project</span>':'')+(p.weekNotes.length?'<span class="sf-tag sf-amber">overtime</span>':'')+(p.submitted?'':'<span class="sf-tag">'+(p.missingWeeks>=d.weeks?'no availability':'no availability for '+p.missingWeeks+' of '+d.weeks+' weeks')+'</span>')
+      +'<span class="sf-sub">'+esc(sfSub(p,n))+'</span></td>';
+    p.cells.forEach(function(c){
+      const sym={good:'✓',caution:'!',avoid:'✕'}[c.rating], lbl={good:'Free',caution:'Possible, with a catch',avoid:'Not free'}[c.rating];
+      h+='<td><span class="sf-cell sf-'+c.rating+'" role="img" aria-label="'+esc(lbl+(c.issues.length?': '+c.issues.map(function(i){ return i.label; }).join('; '):''))+'" title="'+esc(c.issues.map(function(i){ return i.label; }).join('\n')||lbl)+'">'+sym+'</span></td>';
+    });
+    h+='</tr>';
+    if(open) h+='<tr class="wl-det"><td colspan="'+(n+1)+'">'+(p.cells.some(function(c){ return c.issues.length||c.jobs.length; })?p.cells.map(function(c){
+      if(!c.issues.length&&!c.jobs.length) return '';
+      return '<div class="wl-det-day"><b>'+esc(sfLbl(c.date))+'</b> '+(c.issues.length?esc(c.issues.map(function(i){ return i.label; }).join('; ')):'Free')+(c.jobs.length?' · already booked: '+esc(c.jobs.map(function(j){ return (j.startTime?j.startTime+' ':'')+(j.project||'a job'); }).join(', ')):'')+'</div>';
+    }).join(''):'<span class="wl-zero">Free every day, nothing else booked.</span>')+(p.weekNotes.length?'<div class="wl-det-day"><b>Week</b> '+esc(p.weekNotes.map(function(w){ return w.label; }).join('; '))+'</div>':'')+'</td></tr>';
+  });
+  h+='<tr class="sf-cov"><td>Free / needed</td>'+d.coverage.map(function(c){ return '<td class="'+(c.short?'sf-low':'')+'">'+c.available+' / '+need+'</td>'; }).join('')+'</tr>';
+  h+='</tbody></table></div><div class="wl-note">Each cell asks what a full day ('+esc(d.startTime)+', '+d.hours+' h) would do to that person: ✓ free; ! possible, but it makes a long day or they are on a job with no start time; ✕ marked unavailable then or already on another job. Overtime is counted once per week, not per day. People who have not submitted availability count as free and are tagged. Drive times are not checked here. Tap a name for the detail.</div>';
+  out.innerHTML=h;
+}
+
+// ── Day packet: everything one person needs for one day, on one page (and one page per person to print) ─────────
+// Server: api/src/functions/packet.js. It gathers what the site already holds (the calendar job, its project plan and
+// links); nothing is entered twice. There is no equipment field anywhere, so "what to bring" is the plan's Requirements
+// plus the work order notes. Opened from My week (your own day) and from Workload (a person's day, or everyone's).
+const pkt={seq:0,data:null};
+function pktOpenEl(el){ pktOpen({date:el.getAttribute('data-date'),name:el.getAttribute('data-name')||'',all:false}); }
+function pktTel(s){ return esc(String(s==null?'':s)).replace(/(\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}/g,function(m){ return '<a href="tel:'+m.replace(/[^\d+]/g,'')+'">'+m+'</a>'; }); }
+function pktDate(iso){ const d=new Date(iso+'T12:00:00'); return d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}); }
+function pktFloors(label,list){ return (list&&list.length)?'<div><b style="font-weight:600">'+esc(label)+':</b> '+list.map(function(r){ return esc(r.floor)+(r.hc?' ('+r.hc+')':''); }).join(', ')+'</div>':''; }
+function pktRow(label,html){ return html?'<div class="pkt-row"><b>'+esc(label)+'</b><div>'+html+'</div></div>':''; }
+function pktJobHtml(c){
+  const pl=c.plan, addr=c.address, online=addr&&JCITDispatch.isOnlineLocation(addr);
+  const time=(c.startTime||'Time not set')+(c.endLabel?' – '+c.endLabel:'');
+  let h='<div class="pkt-job"><div class="pkt-hd"><span class="pkt-time">'+esc(time)+'</span><span class="pkt-meta">'+esc(String(c.hours))+' h'+(c.estimated?' (estimated)':'')+(c.status?' · '+esc(c.status):'')+(c.iLead?' · you lead':'')+'</span></div>'
+    +'<div class="pkt-proj">'+esc(c.project||'(no name)')+'</div>'+(c.client?'<div class="pkt-meta">'+esc(c.client)+'</div>':'');
+  if(addr){
+    const mapUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(JCITDispatch.mapQuery(addr)||addr);
+    h+=pktRow('Where',(online?'💻 '+esc(addr):'<a href="'+esc(mapUrl)+'" target="_blank" rel="noopener">📍 '+esc(addr)+'</a>')
+      +((!online&&/\d/.test(addr))?'<div class="pkt-acts pkt-noprint"><button class="btn btn-sm" data-addr="'+esc(JCITDispatch.mapQuery(addr)||addr)+'" onclick="openParkingList(this.getAttribute(\'data-addr\'))">🅿️ Parking</button></div>':''));
+  } else h+=pktRow('Where','<span class="pkt-meta">No address on the job yet</span>');
+  const contacts=[];
+  if(c.poc) contacts.push('<div>'+pktTel(c.poc)+' <span class="pkt-meta">(on site)</span></div>');
+  if(c.clientMover) contacts.push('<div>'+esc(c.clientMover.name||c.clientMover.email)+(c.clientMover.name&&c.clientMover.email?' · '+esc(c.clientMover.email):'')+' <span class="pkt-meta">(client mover)</span></div>');
+  if(pl) pl.contacts.forEach(function(p){ contacts.push('<div>'+esc(p.name||'')+(p.org?' · '+esc(p.org):'')+(p.phone?' · '+pktTel(p.phone):'')+' <span class="pkt-meta">('+esc(p.role.toLowerCase())+')</span></div>'); });
+  h+=pktRow('Who to ask',contacts.join(''));
+  h+=pktRow('Crew',c.crew.map(function(m){ return (m.lead?'★ ':'')+esc(m.name)+(m.me?' (you)':''); }).join(', '));
+  h+=pktRow('Work order',c.notes?'<div class="pkt-txt">'+esc(c.notes)+'</div>':'');
+  if(pl){
+    h+=pktRow('What to bring',pl.requirements?'<div class="pkt-txt">'+esc(pl.requirements)+'</div>':'');
+    h+=pktRow('Scope',pl.scope?'<div class="pkt-txt">'+esc(pl.scope)+'</div>':'');
+    h+=pktRow('Floors',pktFloors('Disconnect',pl.disconnect)+pktFloors('Reconnect',pl.reconnect));
+  }
+  const links=[];
+  if(pl&&pl.maps&&pl.maps.length) pl.maps.forEach(function(m){ links.push(currentUserIsPlanner?'<a href="#" class="pkt-noprint" data-pkt="map" data-id="'+esc(m.id)+'">🗺️ '+esc(m.name||'Floor plan')+'</a><span class="pkt-print-only">🗺️ '+esc(m.name||'Floor plan')+'</span>':'🗺️ '+esc(m.name||'Floor plan')); });
+  if(c.sheet) links.push(c.sheet.url?'<a href="'+esc(c.sheet.url)+'" target="_blank" rel="noopener">📊 '+esc(c.sheet.name||'Smartsheet')+' ↗</a>':'📊 '+esc(c.sheet.name||'Smartsheet'));
+  const files=(c.attachments||[]).concat((pl&&pl.attachments)||[]);
+  h+=pktRow('Links',links.length?'<div class="pkt-links">'+links.join('')+'</div>':'');
+  h+=pktRow('Files',files.length?'<div class="pkt-links">'+files.map(function(a){ return '<a href="#" data-dpact="attachment" data-att-id="'+esc(String(a.id))+'" data-att-name="'+esc(a.name||'File')+'" data-att-mime="'+esc(a.mimeType||'')+'">'+ppAttIcon(a.mimeType)+' '+esc(a.name||'File')+'</a>'; }).join('')+'</div>':'');
+  h+='</div>';
+  if(c.driveToNext){
+    const t=c.driveToNext;
+    h+='<div class="pkt-drive '+(t.status==='ok'?'':esc(t.status))+'">🚗 About '+t.minutes+' min drive to '+esc(t.toProject||'the next job')+', '+Math.max(0,t.gapMin)+' min between jobs'+(t.status==='late'?' — not enough time':(t.status==='tight'?' — tight':''))+'</div>';
+  }
+  return h;
+}
+function pktPersonHtml(p,showName){
+  return '<div class="pkt-person pkt-page">'+(showName?'<h3>'+esc(p.name)+' <span class="pkt-meta">'+esc(pktDate(p.date))+' · '+p.jobs.length+' job'+(p.jobs.length===1?'':'s')+' · '+esc(String(p.totalHours))+' h</span></h3>':'')
+    +(p.jobs.length?p.jobs.map(pktJobHtml).join(''):'<div class="pkt-empty">Nothing scheduled for '+esc(p.name)+' on this day.</div>')+'</div>';
+}
+function pktBodyHtml(d,showNames){
+  if(!d.onRoster) return '<div class="empty"><p>Your sign-in name does not match one person on the crew list, so there is no packet to show.</p></div>';
+  if(!d.packets.length) return '<div class="pkt-empty">Nobody is scheduled on this day.</div>';
+  return d.packets.map(function(p){ return pktPersonHtml(p,showNames); }).join('')
+    +'<div class="pkt-foot">Built from the calendar job and its project plan'+(d.travel&&d.travel.enabled?'; drive times are estimates':'')+'. Anything missing here is missing from the job or the plan, so fix it there.</div>';
+}
+async function pktOpen(opts){
+  const my=++pkt.seq; let ov=document.getElementById('pkt-ov'); if(ov) ov.remove();
+  ov=document.createElement('div'); ov.className='dp-overlay'; ov.id='pkt-ov';
+  ov.innerHTML='<div class="dp-modal pkt-modal" role="dialog" aria-modal="true" aria-labelledby="pkt-title"><div class="dp-modal-hd"><span class="dp-modal-title" id="pkt-title">Day packet</span><button class="dp-close" data-pkt="close" aria-label="Close">✕</button></div>'
+    +'<div class="dp-modal-bd" id="pkt-body" aria-live="polite">Loading…</div><div class="dp-modal-ft"><span></span><span style="display:flex;gap:8px"><button class="btn btn-sm" id="pkt-print" data-pkt="print" disabled>🖨 Print</button><button class="btn btn-sm" data-pkt="close">Close</button></span></div></div>';
+  document.body.appendChild(ov);
+  const close=function(){ ov.remove(); };
+  ov.addEventListener('mousedown',function(e){ if(e.target===ov) close(); });
+  ov.addEventListener('click',function(e){
+    if(e.target.closest('[data-pkt="close"]')){ close(); return; }
+    if(e.target.closest('[data-pkt="print"]')){ pktPrint(); return; }
+    const m=e.target.closest('[data-pkt="map"]'); if(m){ e.preventDefault(); close(); const cb=document.querySelector('#dp-modal-root [data-dpact="close"]'); if(cb) cb.click(); fmGoToMap(m.getAttribute('data-id')); }
+  });
+  dlgKeys(ov,close);
+  const body=ov.querySelector('#pkt-body');
+  try{
+    const qs='date='+encodeURIComponent(opts.date)+(opts.all?'&all=1':'')+(opts.name?'&name='+encodeURIComponent(opts.name):'');
+    const d=await mgApi('/api/packet?'+qs);
+    if(my!==pkt.seq||!document.body.contains(ov)) return;
+    pkt.data=d; pkt.multi=!!(opts.all||opts.name);
+    const one=d.packets.length===1?d.packets[0]:null;
+    ov.querySelector('#pkt-title').textContent=(opts.all?'Day packets · ':(one&&pkt.multi?one.name+' · ':'Your day · '))+pktDate(opts.date);
+    body.innerHTML=pktBodyHtml(d,!!opts.all||!!opts.name);
+    ov.querySelector('#pkt-print').disabled=!d.packets.length;
+  }catch(e){
+    if(my!==pkt.seq||!document.body.contains(ov)) return;
+    body.innerHTML='<div class="empty"><p style="color:var(--red)">Could not load the packet: '+esc(String(e.message||e).slice(0,140))+'</p></div>';
+  }
+}
+// Same print-only block and CSS as the floor map closeout report: everything else on the page is hidden while printing.
+function pktPrint(){
+  const d=pkt.data; if(!d||!d.packets||!d.packets.length) return;
+  let host=document.getElementById('fm-print'); if(host) host.remove();
+  host=document.createElement('div'); host.id='fm-print';
+  host.innerHTML='<h1 style="font-size:18px;margin:0 0 8px">Day packet · '+esc(pktDate(d.date))+'</h1>'+d.packets.map(function(p){ return pktPersonHtml(p,true); }).join('');
+  document.body.appendChild(host);
+  const done=function(){ document.body.classList.remove('fm-printing'); const h=document.getElementById('fm-print'); if(h) h.remove(); window.removeEventListener('afterprint',done); };
+  window.addEventListener('afterprint',done); document.body.classList.add('fm-printing');
+  setTimeout(done,120000); // some mobile browsers never fire afterprint; don't leave the print-only block behind
+  try{ window.print(); }catch(e){ done(); }
 }
 
 // ── Shift swaps ───────────────────────────────────────────────────────────────
