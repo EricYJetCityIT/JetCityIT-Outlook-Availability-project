@@ -1313,6 +1313,37 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 .dp-assign-row.dp-on{border-color:var(--green);background:var(--green-light)}
 .dp-assign-name{flex:1;font-size:13px;cursor:pointer;color:var(--text)}
 .dp-booked-flag{font-size:11px;font-weight:500;color:#B45309;margin-top:2px}
+.sb-tag{font-size:11px;font-weight:500;color:var(--text3);margin-top:2px}
+.sb-tag.sb-ok{color:var(--green-dark)}
+.sb-tag.sb-ok.sb-soon{color:#B45309}
+.sb-cards{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.sb-card{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);padding:10px 14px;min-width:160px;font-size:13px}
+.sb-card-n{font-weight:600;margin-bottom:2px}
+.sb-c-soon-t{color:#B45309;font-size:12px}
+.sb-c-bad-t{color:var(--red);font-size:12px}
+.sb-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.sb-tools input[type=search]{flex:1 1 180px;max-width:260px}
+.sb-tools select{width:auto}
+.sb-scroll{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
+.sb-table{border-collapse:collapse;width:100%;font-size:13px}
+.sb-table th,.sb-table td{padding:4px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle}
+.sb-table thead th{background:var(--surface2);font-size:12px;color:var(--text2);position:sticky;top:0}
+.sb-table tbody th{font-weight:500;white-space:nowrap}
+.sb-cell{display:block;width:100%;min-width:110px;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:5px 8px;font:inherit;color:var(--text3);cursor:pointer}
+.sb-cell:hover,.sb-cell:focus-visible{border-color:var(--border)}
+.sb-cell.sb-c-on{border-color:var(--green)}
+.sb-c-ok{color:var(--green-dark)}
+.sb-c-soon{color:#B45309}
+.sb-c-bad{color:var(--red)}
+.sb-c-req{color:var(--text2)}
+.sb-sub{display:block;font-size:11px;color:var(--text3);font-weight:400}
+.sb-panel{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);padding:12px 14px;margin-bottom:12px}
+.sb-panel-h{font-weight:600;margin-bottom:8px}
+.sb-form{display:flex;gap:10px;flex-wrap:wrap}
+.sb-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text2);flex:1 1 150px}
+.sb-notice{font-size:13px;color:var(--green-dark);margin-bottom:8px}
+#sb-root input,#sb-root select{padding:8px 10px;border-radius:8px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text);font-size:14px;font-family:inherit;outline:none}
+#sb-root input:focus,#sb-root select:focus{border-color:var(--green)}
 :root[data-theme="dark"] .dp-booked-flag{color:#FBBF24}
 /* Schedule load problems: card when nothing loaded, amber bar when showing older data */
 .dp-load-err{max-width:420px;margin:32px auto;padding:22px 20px;text-align:center;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
@@ -7098,6 +7129,169 @@ function plmPaint(){
   }).join('');
   root.innerHTML=h+'</div>';
 }
+// ── Client site badges (Manager view > Site badges, and the tags in Assign crew) ─────────────────────────────
+// Who holds which client badge (Amazon, Nintendo, …): status, expiry, a short note. Managers (Editors) only —
+// the server refuses everyone else. One shared copy, loaded on demand and kept a few minutes.
+const siteBadges={data:null,at:0,busy:null};
+const SB_SOON_DAYS=30;
+function sbToday(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function sbAddDays(iso,n){ const d=new Date(iso+'T12:00:00'); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function sbShortDay(iso){ return iso?new Date(iso+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:iso.slice(0,4)===sbToday().slice(0,4)?undefined:'numeric'}):''; }
+// Resolves true when the badge data is new or changed (so a crew list showing it should be drawn again).
+function ensureSiteBadges(force){
+  if(!currentUserIsEditor) return Promise.resolve(false);
+  if(!force&&siteBadges.data&&Date.now()-siteBadges.at<5*60*1000) return Promise.resolve(false);
+  if(siteBadges.busy) return siteBadges.busy;
+  const before=siteBadges.data?JSON.stringify(siteBadges.data):'';
+  siteBadges.busy=fmFetch('GET','/site-badges').then(function(d){
+    siteBadges.data={types:d.types||[],people:d.people||{}}; siteBadges.at=Date.now();
+    return JSON.stringify(siteBadges.data)!==before;
+  }).catch(function(){ return false; }).finally(function(){ siteBadges.busy=null; });
+  return siteBadges.busy;
+}
+// The badge type a job's client needs: a type matches when one of its client names appears in the job's Client
+// as whole words ("Amazon" matches "Amazon" and "Amazon - Doppler", not "Amazonia").
+function sbTypeForClient(client){
+  const c=' '+String(client||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+' ';
+  if(!siteBadges.data||c.trim()==='') return null;
+  return siteBadges.data.types.find(function(t){ return (t.clients||[]).some(function(x){ const k=String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); return k&&c.indexOf(' '+k+' ')>=0; }); })||null;
+}
+// One person's badge state for a badge type: ok (active, not expired) / requested / expired / none.
+function sbStateOf(rec){
+  if(!rec) return 'none';
+  if(rec.status==='requested') return 'requested';
+  if(rec.status==='active') return rec.expires&&rec.expires<sbToday()?'expired':'ok';
+  return 'none';
+}
+function badgeFor(name,client){
+  if(!currentUserIsEditor) return null;
+  const t=sbTypeForClient(client); if(!t) return null;
+  const rec=((siteBadges.data.people||{})[name]||{})[t.id]||null;
+  const st=sbStateOf(rec);
+  return {type:t,rec:rec,state:st,soon:st==='ok'&&!!rec.expires&&rec.expires<=sbAddDays(sbToday(),SB_SOON_DAYS)};
+}
+// The tag on a crew row. Someone picked for the job without an active badge gets an amber warning (a warning
+// only: an escort or a day badge can cover it).
+function badgeTagHtml(bd,picked){
+  if(!bd) return '';
+  const n=esc(bd.type.name);
+  if(bd.state==='ok') return '<div class="sb-tag sb-ok'+(bd.soon?' sb-soon':'')+'">🪪 '+n+(bd.soon?' · expires '+esc(sbShortDay(bd.rec.expires)):'')+'</div>';
+  const why=bd.state==='requested'?n+' badge requested, not issued yet':bd.state==='expired'?n+' badge expired '+esc(sbShortDay(bd.rec.expires)):'';
+  if(picked) return '<div class="dp-booked-flag">⚠ No active '+n+' badge'+(why?' ('+why.replace(n+' badge ','')+')':'')+'</div>';
+  return why?'<div class="sb-tag">🪪 '+why+'</div>':'';
+}
+
+const sbm={edit:null,types:null,typesConfirm:false,q:'',filter:'all',err:'',saving:false,loading:false,notice:''};
+function sbShow(){ sbm.edit=null; sbm.types=null; sbm.err=''; sbm.notice=''; sbm.loading=true; sbPaint(); ensureSiteBadges(true).then(function(){ sbm.loading=false; if(!siteBadges.data) sbm.err='Could not load site badges. Try again.'; sbPaint(); }); }
+async function sbPeople(){
+  let roster=[]; try{ roster=await JCITDispatch.rosterNames(); }catch(_){}
+  const extra=Object.keys((siteBadges.data&&siteBadges.data.people)||{}).filter(function(p){ return roster.indexOf(p)<0; });
+  return roster.slice().sort(function(a,b){ return a.localeCompare(b); }).map(function(n){ return {name:n,active:true}; })
+    .concat(extra.sort().map(function(n){ return {name:n,active:false}; }));
+}
+function sbCellHtml(person,t){
+  const rec=((siteBadges.data.people||{})[person]||{})[t.id]||null, st=sbStateOf(rec);
+  const soon=st==='ok'&&rec.expires&&rec.expires<=sbAddDays(sbToday(),SB_SOON_DAYS);
+  let label='—', cls='sb-cell';
+  if(st==='ok'){ label='🪪 Active'+(rec.expires?'<span class="sb-sub">exp '+esc(sbShortDay(rec.expires))+'</span>':''); cls+=soon?' sb-c-soon':' sb-c-ok'; }
+  else if(st==='expired'){ label='Expired<span class="sb-sub">'+esc(sbShortDay(rec.expires))+'</span>'; cls+=' sb-c-bad'; }
+  else if(st==='requested'){ label='⏳ Requested'+(rec.requestedAt?'<span class="sb-sub">since '+esc(sbShortDay(rec.requestedAt))+'</span>':''); cls+=' sb-c-req'; }
+  const isEd=sbm.edit&&sbm.edit.person===person&&sbm.edit.type===t.id;
+  return '<td><button type="button" class="'+cls+(isEd?' sb-c-on':'')+'" data-sbp="'+esc(person)+'" data-sbt="'+esc(t.id)+'" onclick="sbOpen(this)" title="'+esc((rec&&rec.note)||'Change '+t.name+' badge')+'">'+label+(rec&&rec.note?'<span class="sb-sub">“'+esc(rec.note)+'”</span>':'')+'</button></td>';
+}
+function sbMatches(person,types){
+  const recs=(siteBadges.data.people||{})[person]||{};
+  const states=types.map(function(t){ const r=recs[t.id]; return {st:sbStateOf(r),r:r}; });
+  if(sbm.filter==='soon') return states.some(function(x){ return x.st==='expired'||(x.st==='ok'&&x.r.expires&&x.r.expires<=sbAddDays(sbToday(),SB_SOON_DAYS)); });
+  if(sbm.filter==='requested') return states.some(function(x){ return x.st==='requested'; });
+  if(sbm.filter==='has') return states.some(function(x){ return x.st==='ok'; });
+  if(sbm.filter==='none') return states.every(function(x){ return x.st!=='ok'; });
+  return true;
+}
+async function sbPaintTable(){
+  const box=document.getElementById('sb-table'); if(!box||!siteBadges.data) return;
+  const types=siteBadges.data.types, people=await sbPeople(), q=sbm.q.trim().toLowerCase();
+  const rows=people.filter(function(p){ return (!q||p.name.toLowerCase().indexOf(q)>=0)&&sbMatches(p.name,types); });
+  if(!document.getElementById('sb-table')) return;
+  if(!people.length){ box.innerHTML='<div class="tt-empty">No crew yet.</div>'; return; }
+  if(!rows.length){ box.innerHTML='<div class="tt-empty">Nobody matches.</div>'; return; }
+  box.innerHTML='<div class="sb-scroll"><table class="sb-table"><thead><tr><th>Person</th>'+types.map(function(t){ return '<th>'+esc(t.name)+'</th>'; }).join('')+'</tr></thead><tbody>'
+    +rows.map(function(p){ return '<tr><th scope="row">'+esc(p.name)+(p.active?'':' <span class="sb-sub" style="display:inline">(not on the active crew)</span>')+'</th>'+types.map(function(t){ return sbCellHtml(p.name,t); }).join('')+'</tr>'; }).join('')
+    +'</tbody></table></div>';
+}
+function sbCounts(t){
+  const ppl=siteBadges.data.people||{}, soonBy=sbAddDays(sbToday(),SB_SOON_DAYS); let has=0,soon=0,req=0,exp=0;
+  Object.keys(ppl).forEach(function(p){ const r=(ppl[p]||{})[t.id]; const st=sbStateOf(r); if(st==='ok'){ has++; if(r.expires&&r.expires<=soonBy) soon++; } else if(st==='requested') req++; else if(st==='expired') exp++; });
+  return {has:has,soon:soon,req:req,exp:exp};
+}
+function sbEditorHtml(){
+  const e=sbm.edit; if(!e) return '';
+  const t=siteBadges.data.types.find(function(x){ return x.id===e.type; }); if(!t) return '';
+  return '<div class="sb-panel"><div class="sb-panel-h">'+esc(e.person)+' · '+esc(t.name)+' badge</div>'
+    +'<div class="sb-form"><label>Status<select id="sb-status" onchange="sbm.edit.status=this.value;sbPaint()">'
+    +[['none','No badge'],['requested','Requested'],['active','Active']].map(function(o){ return '<option value="'+o[0]+'"'+(e.status===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select></label>'
+    +(e.status==='active'?'<label>Expires <span class="sb-sub" style="display:inline">(optional)</span><input type="date" id="sb-expires" value="'+esc(e.expires||'')+'" oninput="sbm.edit.expires=this.value"></label>':'')
+    +(e.status!=='none'?'<label style="flex:2 1 220px">Note <span class="sb-sub" style="display:inline">(optional, no badge numbers)</span><input type="text" id="sb-note" maxlength="140" value="'+esc(e.note||'')+'" placeholder="e.g. escort only" oninput="sbm.edit.note=this.value"></label>':'')
+    +'</div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-sm btn-primary" onclick="sbSave()"'+(sbm.saving?' disabled':'')+'>'+(sbm.saving?'Saving…':'Save')+'</button><button class="btn btn-sm" onclick="sbm.edit=null;sbPaint()">Cancel</button></div></div>';
+}
+function sbTypesHtml(){
+  if(!sbm.types) return '';
+  return '<div class="sb-panel"><div class="sb-panel-h">Badge types</div><div class="co-sub" style="margin-bottom:8px">“Covers clients” are the job Client names this badge is needed for, separated by commas. Assign crew checks the badge on jobs for those clients.</div>'
+    +sbm.types.map(function(t,i){ return '<div class="sb-form" style="margin-bottom:6px"><label>Badge<input type="text" maxlength="40" value="'+esc(t.name)+'" oninput="sbm.types['+i+'].name=this.value;sbm.typesConfirm=false"></label><label style="flex:2 1 220px">Covers clients<input type="text" value="'+esc((t.clients||[]).join(', '))+'" oninput="sbm.types['+i+'].clientsText=this.value"></label><button class="btn btn-sm" style="align-self:flex-end" onclick="sbm.types.splice('+i+',1);sbm.typesConfirm=false;sbPaint()" title="Remove this badge type">Remove</button></div>'; }).join('')
+    +'<button class="tt-link" onclick="sbm.types.push({name:\'\',clients:[]});sbPaint()">+ Add a badge type</button>'
+    +'<div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">'
+    +(sbm.typesConfirm?'<span style="font-size:12.5px;color:var(--red)">Removing a badge type also removes who holds it. Save anyway?</span><button class="btn btn-sm btn-danger" onclick="sbSaveTypes(true)">Yes, save</button>':'<button class="btn btn-sm btn-primary" onclick="sbSaveTypes(false)"'+(sbm.saving?' disabled':'')+'>'+(sbm.saving?'Saving…':'Save badge types')+'</button>')
+    +'<button class="btn btn-sm" onclick="sbm.types=null;sbm.typesConfirm=false;sbPaint()">Cancel</button></div></div>';
+}
+function sbPaint(){
+  const root=document.getElementById('sb-root'); if(!root||mgrMode!=='badges') return;
+  let h='<div style="max-width:980px"><div class="co-sub" style="margin-bottom:10px">Which crew hold client site badges. Tap a box to change it. Managers only. On jobs for these clients, Assign crew lists badge holders first and warns when someone without one is picked.</div>';
+  if(sbm.err) h+='<div class="tt-warn">'+esc(sbm.err)+'</div>';
+  if(sbm.notice) h+='<div class="sb-notice" role="status">'+esc(sbm.notice)+'</div>';
+  if(!siteBadges.data){ root.innerHTML=h+(sbm.loading?'<div class="tt-empty">Loading…</div>':'<button class="tt-link" onclick="sbShow()">Try again</button>')+'</div>'; return; }
+  h+='<div class="sb-cards">'+siteBadges.data.types.map(function(t){ const c=sbCounts(t); return '<div class="sb-card"><div class="sb-card-n">'+esc(t.name)+'</div><div><b>'+c.has+'</b> '+(c.has===1?'has it':'have it')+'</div>'+(c.soon?'<div class="sb-c-soon-t">'+c.soon+' expiring within '+SB_SOON_DAYS+' days</div>':'')+(c.exp?'<div class="sb-c-bad-t">'+c.exp+' expired</div>':'')+(c.req?'<div class="sb-sub" style="display:block">'+c.req+' requested</div>':'')+'</div>'; }).join('')+'</div>';
+  h+='<div class="sb-tools"><input type="search" id="sb-q" placeholder="Find a person" value="'+esc(sbm.q)+'" oninput="sbm.q=this.value;sbPaintTable()" autocomplete="off">'
+    +'<select onchange="sbm.filter=this.value;sbPaintTable()">'+[['all','Everyone'],['has','Has a badge'],['none','No active badge'],['soon','Expiring or expired'],['requested','Requested']].map(function(o){ return '<option value="'+o[0]+'"'+(sbm.filter===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'
+    +'<button class="tt-link" style="margin-left:auto" onclick="sbm.types=siteBadges.data.types.map(function(t){return {id:t.id,name:t.name,clients:(t.clients||[]).slice()};});sbm.edit=null;sbm.typesConfirm=false;sbPaint()">Badge types…</button></div>';
+  h+=sbEditorHtml()+sbTypesHtml()+'<div id="sb-table"></div></div>';
+  const q=document.activeElement&&document.activeElement.id==='sb-q';
+  root.innerHTML=h;
+  sbPaintTable();
+  if(q){ const i=document.getElementById('sb-q'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
+}
+function sbOpen(btn){
+  const person=btn.getAttribute('data-sbp'), type=btn.getAttribute('data-sbt');
+  const rec=((siteBadges.data.people||{})[person]||{})[type]||null;
+  sbm.edit={person:person,type:type,status:rec?rec.status:'none',expires:rec?rec.expires||'':'',note:rec?rec.note||'':''};
+  sbm.types=null; sbm.notice=''; sbm.err=''; sbPaint();
+  const root=document.getElementById('sb-root'); const p=root&&root.querySelector('.sb-panel'); if(p&&p.scrollIntoView) p.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+async function sbSave(){
+  const e=sbm.edit; if(!e||sbm.saving) return;
+  sbm.saving=true; sbm.err=''; sbPaint();
+  try{
+    const d=await fmFetch('PUT','/site-badges',{op:'set',person:e.person,type:e.type,status:e.status,expires:e.expires,note:e.note});
+    siteBadges.data={types:d.types||[],people:d.people||{}}; siteBadges.at=Date.now();
+    sbm.edit=null; sbm.notice='Saved.';
+  }catch(err){ sbm.err=(err&&err.message)||'Could not save'; }
+  sbm.saving=false; sbPaint();
+}
+async function sbSaveTypes(confirmed){
+  if(!sbm.types||sbm.saving) return;
+  const list=sbm.types.map(function(t){ return {id:t.id,name:String(t.name||'').trim(),clients:(t.clientsText!=null?t.clientsText.split(','):(t.clients||[])).map(function(c){ return c.trim(); }).filter(Boolean)}; }).filter(function(t){ return t.name; });
+  if(!list.length){ sbm.err='Keep at least one badge type.'; sbPaint(); return; }
+  const kept=new Set(list.map(function(t){ return t.id; }).filter(Boolean));
+  const losing=siteBadges.data.types.filter(function(t){ return !kept.has(t.id)&&Object.keys(siteBadges.data.people||{}).some(function(p){ return (siteBadges.data.people[p]||{})[t.id]; }); });
+  if(losing.length&&!confirmed){ sbm.typesConfirm=true; sbPaint(); return; }
+  sbm.saving=true; sbm.err=''; sbPaint();
+  try{
+    const d=await fmFetch('PUT','/site-badges',{op:'types',types:list});
+    siteBadges.data={types:d.types||[],people:d.people||{}}; siteBadges.at=Date.now();
+    sbm.types=null; sbm.typesConfirm=false; sbm.notice='Badge types saved.';
+  }catch(err){ sbm.err=(err&&err.message)||'Could not save'; }
+  sbm.saving=false; sbPaint();
+}
+
 const fbm={items:null,loading:false,err:'',filter:'new',confirmDel:null,confirmAt:0,deleting:{},focusKey:null,seq:0,mut:0,doneFor:null,note:'',notify:true,saving:null,caret:0};
 let fbOpenCount=null, fbPoll=null;
 let crewMode='board';
@@ -7123,7 +7317,8 @@ function mgrSubTabsHtml(){
       <button class="mgr-sub-tab ${mgrMode==='reports'?'active':''}" onclick="setMgrMode('reports')">Project reports</button>${currentUserIsEditor?`
       <button class="mgr-sub-tab ${mgrMode==='workload'?'active':''}" onclick="setMgrMode('workload')">Workload</button>
       <button class="mgr-sub-tab ${mgrMode==='capacity'?'active':''}" onclick="setMgrMode('capacity')">Capacity</button>
-      <button class="mgr-sub-tab ${mgrMode==='staffing'?'active':''}" onclick="setMgrMode('staffing')">Staffing</button>`:''}${currentUserIsTester?`
+      <button class="mgr-sub-tab ${mgrMode==='staffing'?'active':''}" onclick="setMgrMode('staffing')">Staffing</button>
+      <button class="mgr-sub-tab ${mgrMode==='badges'?'active':''}" onclick="setMgrMode('badges')">Site badges</button>`:''}${currentUserIsTester?`
       <button class="mgr-sub-tab ${mgrMode==='tech'?'active':''}" onclick="setMgrMode('tech')">Tech tracking</button>`:''}${currentUserIsEditor?`
       <button class="mgr-sub-tab ${mgrMode==='feedback'?'active':''}" onclick="setMgrMode('feedback')">Feedback${fbBadgeHtml()}</button>
       <button class="mgr-sub-tab ${mgrMode==='swaps'?'active':''}" onclick="setMgrMode('swaps')">Swaps${swBadgeHtml()}</button>
@@ -7137,7 +7332,7 @@ async function renderManager(){
   if(mgrMode==='feedback'&&!currentUserIsEditor) mgrMode='dispatch'; // Manager view people only
   if(mgrMode==='swaps'&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='problems'&&!currentUserIsEditor) mgrMode='dispatch';
-  if((mgrMode==='workload'||mgrMode==='capacity'||mgrMode==='staffing')&&!currentUserIsEditor) mgrMode='dispatch';
+  if((mgrMode==='workload'||mgrMode==='capacity'||mgrMode==='staffing'||mgrMode==='badges')&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='access'&&!currentUserIsAccessAdmin) mgrMode='dispatch'; // Azure editors only
   await ensureAvailabilityLoaded(selectedWeekKey);
   let names=getNames();
@@ -7166,6 +7361,13 @@ async function renderManager(){
     return;
   }
 
+  if(mgrMode==='badges'){
+    subLbl.textContent='Site badges · who holds which client badge';
+    await JCITDispatch.ensureLoaded();
+    el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="sb-root"></div>`;
+    sbShow();
+    return;
+  }
   if(mgrMode==='workload'){
     subLbl.textContent='Workload · Week of '+week.label;
     el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="wl-root"></div>`;
@@ -8556,7 +8758,7 @@ const JCITDispatch=(function(){
   // crew): availability is for the first day, the ⚠ double-booking flag covers
   // every day. techAct/leadAct are the data-dpact names for the two toggles;
   // idAttr is any extra attribute the toggle handler needs (Assign crew's data-job).
-  function crewRowsHtml(date,excludeId,lead,techs,techAct,leadAct,idAttr){
+  function crewRowsHtml(date,excludeId,lead,techs,techAct,leadAct,idAttr,client){
     const dates=(Array.isArray(date)?date:[date]).filter(Boolean), first=dates[0]||'';
     const multi=dates.length>1;
     const availColor={available:'var(--green-dark)',unavailable:'var(--red)',partial:'var(--text2)',unknown:'var(--text3)'};
@@ -8575,9 +8777,11 @@ const JCITDispatch=(function(){
     const onJob=n=>lead.indexOf(n)>=0||techs.indexOf(n)>=0;
     return state.workers.filter(w=>w.active||onJob(w.name))
       .map(w=>({w,avail:first?availabilityFor(w.name,first):null,booked:sameDayBooked(w.name)}))
-      .sort((x,y)=>((AVAIL_RANK[x.avail&&x.avail.status]??2)-(AVAIL_RANK[y.avail&&y.avail.status]??2))
+      .map(({w,avail,booked})=>({w,avail,booked,bd:badgeFor(w.name,client)}))
+      .sort((x,y)=>((x.bd&&x.bd.state==='ok'?0:1)-(y.bd&&y.bd.state==='ok'?0:1))
+        || ((AVAIL_RANK[x.avail&&x.avail.status]??2)-(AVAIL_RANK[y.avail&&y.avail.status]??2))
         || ((x.booked.length?1:0)-(y.booked.length?1:0)))
-      .map(({w,avail,booked})=>{
+      .map(({w,avail,booked,bd})=>{
       const isTech=techs.indexOf(w.name)>=0, isLead=lead.indexOf(w.name)>=0, a=avatarFor(w.name);
       const availHtml=avail?`<div style="font-size:11px;color:${availColor[avail.status]};margin-top:2px">${multi?esc(shortDayLabel(first))+': ':''}${esc(avail.text)}${avail.note?` <span style="color:var(--text2)">· “${esc(avail.note)}”</span>`:''}</div>`:'';
       const bookedHtml=!booked.length?'':(booked.length>=3
@@ -8587,7 +8791,7 @@ const JCITDispatch=(function(){
         <span class="dp-avatar" style="background:${a.bg};color:${a.fg}">${esc(initials(w.name))}</span>
         <div style="flex:1;min-width:0">
           <span class="dp-assign-name" data-dpact="${techAct}" ${idAttr} data-name="${esc(w.name)}" style="display:block">${esc(w.name)}${w.active?'':' <span style="color:var(--text3);font-weight:400">(inactive)</span>'}</span>
-          ${availHtml}${bookedHtml}
+          ${badgeTagHtml(bd,isTech||isLead)}${availHtml}${bookedHtml}
         </div>
         <button type="button" class="dp-lead-btn${isLead?' dp-on':''}" data-dpact="${leadAct}" ${idAttr} data-name="${esc(w.name)}">★ Lead</button>
         <button type="button" class="dp-tech-btn${isTech?' dp-on':''}" data-dpact="${techAct}" ${idAttr} data-name="${esc(w.name)}">${isTech?'On crew':'Add'}</button></div>`;
@@ -8611,11 +8815,20 @@ const JCITDispatch=(function(){
       +`</select>${pendingCrew.day?'<button type="button" class="btn btn-ghost btn-sm" data-dpact="nc-same">Same as the other days</button>':''}</div>`;
     const forTxt=pendingCrew.day?esc(shortDayLabel(pendingCrew.day)):(dates.length>1?esc(shortDayLabel(dates[0]))+' (⚠ covers every picked day)':(dates[0]?esc(shortDayLabel(dates[0])):'the picked date'));
     const list=pendingCrew.open
-      ? `<div class="dp-assign-list">${crewRowsHtml(dates,null,c.lead,c.technicians,'nc-tech','nc-lead','')||'<div style="font-size:13px;color:var(--text3)">No active crew.</div>'}</div>
-         <div class="dpf-hint">Available people are listed first for ${forTxt}. ⚠ = already on another job that day.</div>`
+      ? `<div class="dp-assign-list">${crewRowsHtml(dates,null,c.lead,c.technicians,'nc-tech','nc-lead','',newJobClient())||'<div style="font-size:13px;color:var(--text3)">No active crew.</div>'}</div>
+         <div class="dpf-hint">Available people are listed first for ${forTxt}. ⚠ = already on another job that day${sbTypeForClient(newJobClient())?'; 🪪 = has the '+esc(sbTypeForClient(newJobClient()).name)+' site badge (listed first)':''}.</div>`
       : '';
     return `${dayPick}<div class="dpf-crew-chips">${chips}</div>
       <button type="button" class="btn btn-ghost btn-sm" data-dpact="nc-toggle">${pendingCrew.open?'Hide crew list':(names.length?'👥 Change crew':'👥 Pick crew')}</button>${list}`;
+  }
+  // The job's client as typed in the New job form (picks which site badge the crew list checks for).
+  function newJobClient(){ const el=document.getElementById('dpf-client'); return el?el.value.trim():''; }
+  // Site badges are fetched when a crew list opens (managers only); when they arrive, or changed, the list is drawn again.
+  function loadBadgesThenRedraw(){
+    ensureSiteBadges().then(function(changed){
+      if(!changed||!modal) return;
+      if(modal.type==='assign') renderModalRoot(); else if(pendingCrew.open) renderNewCrewBox();
+    });
   }
   function renderNewCrewBox(){
     const box=document.getElementById('dpf-crew-box'); if(!box) return;
@@ -8700,7 +8913,7 @@ const JCITDispatch=(function(){
   function assignModal(id){
     const j=jobById(id); if(!j) return '';
     const dayLabel=(function(){ const di=dayIndexOfDate(j.date); return di>=0&&di<=6?DAYS[di]:''; })();
-    const rows=crewRowsHtml(j.date,j.id,j.lead||[],j.technicians||[],'toggle-tech','toggle-lead',`data-job="${esc(j.id)}"`);
+    const rows=crewRowsHtml(j.date,j.id,j.lead||[],j.technicians||[],'toggle-tech','toggle-lead',`data-job="${esc(j.id)}"`,j.client);
     // "Suggested crew": who fits best, worked out on the server from each person's week, availability and drive times. It only
     // suggests; the list below and the Save crew button still decide.
     let suggHtml='';
@@ -8960,8 +9173,8 @@ const JCITDispatch=(function(){
       return;
     }
     if(act==='nc-same'){ const d=pendingCrew.day; if(d) delete pendingCrew.perDay[d]; pendingCrew.day=null; renderDaysBox(); return; }
-    if(act==='assign-open'){ const jj=jobById(el.getAttribute('data-id')); modal={type:'assign',id:el.getAttribute('data-id'),orig:jj?{lead:(jj.lead||[]).slice(),technicians:(jj.technicians||[]).slice()}:{lead:[],technicians:[]}}; renderModalRoot(); suggLoad(modal.id); return; }
-    if(act==='nc-toggle'){ pendingCrew.open=!pendingCrew.open; renderNewCrewBox(); return; }
+    if(act==='assign-open'){ const jj=jobById(el.getAttribute('data-id')); modal={type:'assign',id:el.getAttribute('data-id'),orig:jj?{lead:(jj.lead||[]).slice(),technicians:(jj.technicians||[]).slice()}:{lead:[],technicians:[]}}; renderModalRoot(); suggLoad(modal.id); loadBadgesThenRedraw(); return; }
+    if(act==='nc-toggle'){ pendingCrew.open=!pendingCrew.open; renderNewCrewBox(); if(pendingCrew.open) loadBadgesThenRedraw(); return; }
     if(act==='nc-tech'||act==='nc-lead'||act==='nc-remove'){
       const nm=el.getAttribute('data-name');
       const flip=(arr)=>{ const i=arr.indexOf(nm); if(i>=0) arr.splice(i,1); else arr.push(nm); };
@@ -9164,6 +9377,7 @@ const JCITDispatch=(function(){
       const h=document.getElementById('dpf-where-hint'); if(h) h.classList.remove('dpf-hint-bad');
     }
     if(t.id==='dpf-project'||t.id==='dpf-date') renderDupWarning();
+    if(t.id==='dpf-client'&&pendingCrew.open&&document.getElementById('dpf-crew-box')) renderNewCrewBox();
   }
   function onChange(e){
     if(e.target&&e.target.id==='dp-status'){ statusChosen(e.target); return; }

@@ -5,6 +5,7 @@
 const W = require('./workload');
 const { currentWeekKey } = require('./availabilityDefaults');
 const { jobDay, dayLabel, isUpcoming, pacificToday } = require('./jobAlerts');
+const { readBadges, badgeAttention } = require('./siteBadges');
 
 const SITE_URL = 'https://crew-calendar.jetcityit.com/';
 const MAX_LIST = 12;
@@ -41,6 +42,8 @@ async function gather({ dispatch, avail, now = new Date() }) {
     capacity: W.buildCapacity({ jobs, people, weeks: keys.map((weekKey) => ({ weekKey, entries: entries[weekKey] })) }),
     openFeedback: open,
     swapsToApprove: swapRows.filter((r) => isUpcoming(r.date, today)).length,
+    // Best effort: a badge read problem must not stop the digest.
+    badges: await readBadges(dispatch).then(({ doc }) => badgeAttention(doc, { today, people })).catch(() => ({ expiring: [], waiting: [] })),
   };
 }
 
@@ -70,6 +73,9 @@ function buildDigest(d) {
   if (d.swapsToApprove) items.push(`${d.swapsToApprove} shift ${d.swapsToApprove === 1 ? 'swap needs' : 'swaps need'} your approval`);
   if (noAvailThis.length) items.push(`${noAvailThis.length} ${noAvailThis.length === 1 ? 'person hasn\'t' : 'people haven\'t'} submitted availability for this week`);
   if (d.openFeedback) items.push(`${d.openFeedback} open feedback ${d.openFeedback === 1 ? 'item' : 'items'}`);
+  const badges = d.badges || { expiring: [], waiting: [] };
+  if (badges.expiring.length) items.push(`${badges.expiring.length} site ${badges.expiring.length === 1 ? 'badge expires' : 'badges expire'} within 30 days or just expired`);
+  if (badges.waiting.length) items.push(`${badges.waiting.length} site badge ${badges.waiting.length === 1 ? 'request has' : 'requests have'} been waiting over 2 weeks`);
   const subject = items.length ? `Crew week of ${weekLabel(d.thisKey.replace(/^wk:/, ''))}: ${items.length} ${items.length === 1 ? 'thing needs' : 'things need'} attention` : `Crew week of ${weekLabel(d.thisKey.replace(/^wk:/, ''))}: nothing needs attention`;
 
   const li = (s) => `<li>${s}</li>`;
@@ -100,8 +106,13 @@ function buildDigest(d) {
   if (noAvailNext.length) nag.push(li(`Next week: ${esc(noAvailNext.slice(0, MAX_LIST).join(', '))}${noAvailNext.length > MAX_LIST ? ` and ${noAvailNext.length - MAX_LIST} more` : ''}`));
   if (nag.length) html += section('Availability not submitted', list(nag));
 
+  const shortDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const badgeRows = badges.expiring.slice(0, MAX_LIST).map((b) => li(`<b>${esc(b.person)}</b> · ${esc(b.badge)}: ${b.expired ? '<b style="color:#B42318">expired</b>' : 'expires'} ${esc(shortDay(b.expires))}`)).concat(more(badges.expiring.length))
+    .concat(badges.waiting.slice(0, MAX_LIST).map((b) => li(`<b>${esc(b.person)}</b> · ${esc(b.badge)}: requested ${esc(shortDay(b.requestedAt))}, still not issued`)), more(badges.waiting.length));
+  if (badges.expiring.length || badges.waiting.length) html += section('Site badges', list(badgeRows));
+
   html += `<p style="margin-top:22px"><a href="${SITE_URL}">Open the Manager view</a> for the full Workload and Capacity pages.</p></div>`;
-  return { subject, html, items, counts: { workloadIssues: thisFlags.length, spotsToFill: spots, missingReports: missingReports.length, swapsToApprove: d.swapsToApprove, noAvailabilityThisWeek: noAvailThis.length, openFeedback: d.openFeedback } };
+  return { subject, html, items, counts: { workloadIssues: thisFlags.length, spotsToFill: spots, missingReports: missingReports.length, swapsToApprove: d.swapsToApprove, noAvailabilityThisWeek: noAvailThis.length, openFeedback: d.openFeedback, badgesExpiring: badges.expiring.length, badgeRequestsWaiting: badges.waiting.length } };
 }
 
 module.exports = { gather, buildDigest, weekLabel };
