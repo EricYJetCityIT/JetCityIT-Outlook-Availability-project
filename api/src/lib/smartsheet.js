@@ -429,7 +429,14 @@ async function updateJobFields(rowId, fields) {
   };
   setCell(COLUMNS.project, fields.project);
   setCell(COLUMNS.date, fields.date); // 'YYYY-MM-DD'
-  setCell(COLUMNS.address, fields.address);
+  // The address gets a map link when it changed, or when it has none yet. An unchanged address that already has a
+  // link (maybe one someone set by hand in Smartsheet) keeps it.
+  const oldAddr = (() => {
+    const row = (sheet.rows || []).find((r) => String(r.id) === String(rowId));
+    return row ? (row.cells || []).find((c) => c.columnId === COLUMNS.address.id) : null;
+  })();
+  const addrChanged = String((oldAddr && (oldAddr.value != null ? oldAddr.value : oldAddr.displayValue)) || '').trim() !== String(fields.address || '').trim();
+  setCell(COLUMNS.address, fields.address, (addrChanged || !(oldAddr && oldAddr.hyperlink)) ? linkExtra(fields.address) : undefined);
   setCell(COLUMNS.startTime, fields.startTime);
   setCell(COLUMNS.duration, fields.duration);
   // POC and Client are (multi)picklist columns; strict:false lets a free-typed
@@ -556,6 +563,26 @@ async function addJobRows(fieldsList) {
   return ids;
 }
 
+// The link to put on a job's Address cell, so the address is clickable in Smartsheet like the ones people add by
+// hand. A street address → a Google Maps search (floor / suite / "#250" / a leading building code taken out, the
+// same clean-up the site does for its own map links). An online meeting ("Teams Meeting", "Zoom", …) is not a
+// place: its own https link if it has one, otherwise no link.
+function addressLink(address) {
+  const a = String(address == null ? '' : address).trim();
+  if (!a) return null;
+  const url = a.match(/https:\/\/[^\s<>"']+/i);
+  if (url) return url[0].replace(/[),.;]+$/, '');
+  if (/\b(teams|zoom|webex|google meet|virtual|remote|online)\b/i.test(a) && !/\b\d{2,}\s+[A-Za-z]/.test(a)) return null;
+  let s = a;
+  s = s.replace(/^[^,]{1,25}?\s-\s+(?=\d)/, '');
+  s = s.replace(/(,\s*)?\b\d+(?:st|nd|rd|th)\s+(?:floors?|fl)\b\.?/ig, '');
+  s = s.replace(/(,\s*)?\b(?:floors?|fl|suites?|ste|units?|apt|rm|room)\b\.?\s*(?:#\s*)?(?:[A-Za-z]?\d[\w\-]*|[A-Za-z]\b)/ig, '');
+  s = s.replace(/(,\s*)?#\s*\d[\w\-]*/g, '');
+  s = s.replace(/\s{2,}/g, ' ').replace(/\s*,(?:\s*,)+/g, ',').replace(/,\s*$/, '').replace(/^\s*,\s*/, '').trim();
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s || a)}`;
+}
+const linkExtra = (address) => { const url = addressLink(address); return url ? { hyperlink: { url } } : undefined; };
+
 // The cells for a new job row (shared by addJobRow and addJobRows).
 function newJobCells(COLUMNS, fields) {
   const cells = [];
@@ -566,7 +593,7 @@ function newJobCells(COLUMNS, fields) {
 
   put(COLUMNS.project, fields.project);
   put(COLUMNS.date, fields.date); // 'YYYY-MM-DD' — Smartsheet DATE columns take ISO
-  put(COLUMNS.address, fields.address);
+  put(COLUMNS.address, fields.address, linkExtra(fields.address)); // clickable in Smartsheet, like a hand-added link
   put(COLUMNS.startTime, fields.startTime);
   put(COLUMNS.duration, fields.duration);
   // POC/Client are (multi)picklist columns; strict:false accepts a free-typed
