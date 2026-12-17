@@ -5,6 +5,7 @@ const { currentWeekKey } = require('../lib/availabilityDefaults');
 const { normNameKey } = require('../lib/nameKey');
 const geo = require('../lib/geo');
 const W = require('../lib/workload');
+const { summarize } = require('../lib/weekSummary');
 
 // GET /api/myweek?week=wk:YYYY-MM-DD  -> the signed-in person's own week: each day's jobs with times and crew first
 // names, hours against what they said they can do, drive-time notes between back-to-back jobs, and anything flagged.
@@ -36,10 +37,14 @@ app.http('myweek', {
       const wl = W.buildWorkload({ weekKey: week, jobs, people: [mine], entries: entries.filter((e) => normNameKey(e.name) === key) });
       const travel = await geo.annotateTravel(dispatch, wl, new Map(jobs.map((j) => [j.id, j.address || ''])), geo.newBudget({ calls: 12, ms: 5000 })).catch(() => ({ enabled: geo.enabled(), partial: true }));
       const t = wl.techs[0];
+      // The next week at a glance, so a heavy week is seen before it starts (hours only; no availability or drive times needed).
+      const nextKey = W.weekKeyOf(W.addDays(week.slice(3), 7));
+      const nextT = W.buildWorkload({ weekKey: nextKey, jobs, people: [mine], entries: [] }).techs[0];
       const byId = new Map(jobs.map((j) => [j.id, j]));
       return {
         jsonBody: {
           onRoster: true, weekKey: week, name: mine, dates, thresholds: wl.thresholds, travel,
+          summary: summarize(t, wl.thresholds), next: { weekKey: nextKey, ...summarize(nextT, wl.thresholds) },
           totalHours: t.totalHours, jobCount: t.jobCount, availableHours: t.availableHours, submitted: t.submitted, flags: t.flags,
           days: t.days.map((d) => ({
             date: d.date, hours: d.hours, availableHours: d.availableHours, travel: d.travel || [],

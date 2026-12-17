@@ -218,6 +218,12 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .mw-pill{background:var(--surface2);border-radius:14px;padding:3px 11px;font-size:12.5px;color:var(--text2)}
 .mw-pill b{color:var(--text)}
 .mw-flags{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.mw-sumtxt{font-size:13.5px;color:var(--text2);margin:0 0 8px}
+.mw-sumtxt b{color:var(--text)}
+.mw-heads{font-size:13px;background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:7px 11px;margin:0 0 8px}
+.mw-heads div+div{margin-top:2px}
+.mw-next{font-size:13px;color:var(--text2);border-top:1px solid var(--border);margin-top:8px;padding-top:8px}
+.mw-next b{color:var(--text)}
 .mw-flag{font-size:12.5px;background:var(--warn-bg);color:var(--warn);border-radius:6px;padding:3px 9px}
 .mw-day{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--border)}
 .mw-dn{font-size:12px;color:var(--text3);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
@@ -11042,7 +11048,15 @@ function mwPaint(){
   let h='<div class="card-title" style="margin-bottom:8px">My week</div><div class="mw-sum"><span class="mw-pill"><b>'+d.jobCount+'</b> '+(d.jobCount===1?'job':'jobs')+'</span><span class="mw-pill"><b>'+mwH(d.totalHours)+'</b> scheduled</span>'
     +(d.availableHours!=null?'<span class="mw-pill"><b>'+mwH(d.availableHours)+'</b> open in your availability</span>':'')
     +'</div>';
-  if(d.flags&&d.flags.length) h+='<div class="mw-flags">'+d.flags.map(function(f){ return '<span class="mw-flag">'+esc(f.label)+'</span>'; }).join('')+'</div>';
+  // Overtime and long days are said once, in the heads-up below, so they are left out of the flag chips.
+  const chips=(d.flags||[]).filter(function(f){ return !(d.summary&&/^(overtime|overtime-high|long-day|long-day-high)$/.test(f.kind)); });
+  if(chips.length) h+='<div class="mw-flags">'+chips.map(function(f){ return '<span class="mw-flag">'+esc(f.label)+'</span>'; }).join('')+'</div>';
+  const sm=d.summary;
+  if(sm&&sm.daysWorked){
+    h+='<div class="mw-sumtxt">Working <b>'+sm.daysWorked+' '+(sm.daysWorked===1?'day':'days')+'</b>'
+      +(sm.longest?'. Longest day: <b>'+esc(sm.longest.day)+'</b>, '+mwH(sm.longest.hours):'')+(sm.lightest?'; lightest: <b>'+esc(sm.lightest.day)+'</b>, '+mwH(sm.lightest.hours):'')+'.</div>';
+  }
+  if(sm&&sm.headsUp&&sm.headsUp.length) h+='<div class="mw-heads" role="note"><b>Heads-up:</b>'+sm.headsUp.map(function(x){ return '<div>'+esc(x)+'</div>'; }).join('')+'</div>';
   const days=d.days.filter(function(x){ return x.jobs.length; });
   if(!days.length) h+='<div style="color:var(--text3);font-size:13.5px">Nothing scheduled this week.</div>';
   days.forEach(function(x){
@@ -11059,6 +11073,11 @@ function mwPaint(){
     });
     h+='</div></div>';
   });
+  const nx=d.next;
+  if(nx){
+    h+='<div class="mw-next"><b>Next week:</b> '+(nx.jobCount?mwH(nx.totalHours)+' across '+nx.jobCount+' '+(nx.jobCount===1?'job':'jobs')+(nx.longest?'; longest day '+esc(nx.longest.day)+', '+mwH(nx.longest.hours):'')+'.':'nothing scheduled yet.')
+      +(nx.headsUp&&nx.headsUp.length?'<div class="mw-heads" style="margin:6px 0 0" role="note">'+nx.headsUp.map(function(x){ return '<div>'+esc(x)+'</div>'; }).join('')+'</div>':'')+'</div>';
+  }
   if(d.travel&&d.travel.partial) h+='<div class="co-sub" style="margin-top:6px">Some drive times could not be estimated.</div>';
   body.innerHTML=h; card.style.display='';
 }
@@ -11071,7 +11090,7 @@ const TIP_LIB={
   tech:{who:'all',title:'Your availability',items:[
     'Everything is open by default. Tap a time slot to mark when you can\'t work, and add a note for a day to say why.',
     '"Save this week as my default" fills in every week you haven\'t touched yet.',
-    '"My week" shows your jobs, hours and drive times for the week you picked. "Packet" on a day gathers the address, who to ask for, the crew, notes and files on one page you can print.',
+    '"My week" shows your jobs, hours and drive times for the week you picked. "Packet" on a day gathers the address, who to ask for, the crew, notes and files on one page you can print. It also shows your longest day and warns you if this week or next is heavy.',
     'On a phone you stay signed in. On a shared device, turn off "Stay signed in" or use "Sign out" in the ⚙ menu.']},
   crew:{who:'all',title:'Crew calendar',items:[
     'Tap a job for the details, and start the daily report from it.',
@@ -11113,6 +11132,8 @@ function tourSteps(){
 // Add a new entry at the TOP of this list with each release. People who have never seen the welcome tour don't get it
 // (the tour is their introduction); everyone else sees only the releases newer than the last one they dismissed.
 const WHATS_NEW=[
+  {id:'2026-12-16b',date:'Dec 16',items:[
+    {t:'Week summary. "My week" now says how many days you work, your longest and lightest day, and gives a heads-up when the week or next week is heavy (overtime, a long day, or many days in a row).'}]},
   {id:'2026-12-16',date:'Dec 16',items:[
     {t:'Day packet. In My week, "Packet" on a day gathers that day\'s address, who to ask for, the crew, work order notes, what to bring and the project files on one page you can print.'},
     {who:'editor',t:'Staffing plan. Manager view has a new Staffing tab: say how many people a project needs and for which days, and it shows who is free every day, who is free some days, and where you are short. It changes nothing.'},
