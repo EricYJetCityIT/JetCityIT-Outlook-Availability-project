@@ -1,6 +1,6 @@
 const { app } = require('@azure/functions');
 const { getContainer } = require('../lib/cosmos');
-const { fetchSheet, transformSheetToDispatch, resolveColumns } = require('../lib/smartsheet');
+const { fetchSheet, fetchSheetVersion, transformSheetToDispatch, resolveColumns } = require('../lib/smartsheet');
 const { safeEqual } = require('../lib/secure');
 const { sendMail, listUsers, matchDirectoryUser } = require('../lib/graph');
 const { diffJobs, recordAlerts, pruneAlerts } = require('../lib/jobAlerts');
@@ -55,7 +55,7 @@ async function runSync(context, force, { muteJobIds } = {}) {
 
   if (!force && syncState && syncState.lastSheetModifiedAt === sheet.modifiedAt) {
     context.log('Smartsheet unchanged since last sync, skipping.');
-    await container.items.upsert({ ...syncState, id: SYNC_DOC_ID, lastCheckedAt: now });
+    await container.items.upsert({ ...syncState, id: SYNC_DOC_ID, lastCheckedAt: now, lastSheetVersion: sheet.version != null ? sheet.version : (syncState.lastSheetVersion ?? null) });
     return { synced: false, jobCount: syncState.jobCount, workerCount: syncState.workerCount };
   }
 
@@ -108,6 +108,7 @@ async function runSync(context, force, { muteJobIds } = {}) {
   await container.items.upsert({
     id: SYNC_DOC_ID,
     lastSheetModifiedAt: sheet.modifiedAt,
+    lastSheetVersion: sheet.version != null ? sheet.version : null,
     lastCheckedAt: now,
     lastSyncedAt: now,
     jobCount: jobs.length,
@@ -158,4 +159,30 @@ app.http('smartsheetSync', {
   },
 });
 
-module.exports = { runSync };
+// The cheap check behind the site's 5-minute auto-refresh (POST /api/dispatch/sync-check). GitHub's schedule
+// for /smartsheet-sync really fires every 6–18 hours, not every 10 minutes, so without this an edit made
+// straight in Smartsheet could take hours to reach the board. Every open board calls this, so:
+//   - at most one real check per CHECK_EVERY_MS across everyone (lastCheckedAt in the sync-state doc; two
+//     callers in the same instant can both check, which runSync already handles safely);
+//   - a check is one tiny Smartsheet call (the sheet's version number); only when that moved does it run the
+//     normal sync, which downloads the sheet, writes the board and sends job alerts.
+const CHECK_EVERY_MS = 60 * 1000;
+async function checkForChanges(context) {
+  const container = getContainer(CONTAINER_ID);
+  const syncState = await readSyncState(container);
+  const nowMs = Date.now();
+  const last = syncState && Date.parse(syncState.lastCheckedAt || '');
+  if (last && nowMs - last < CHECK_EVERY_MS) return { checked: false, changed: false };
+
+  const version = await fetchSheetVersion();
+  if (syncState && version != null && syncState.lastSheetVersion != null && Number(syncState.lastSheetVersion) === version) {
+    await container.items.upsert({ ...syncState, id: SYNC_DOC_ID, lastCheckedAt: new Date(nowMs).toISOString() });
+    return { checked: true, changed: false };
+  }
+  // Version moved (or we've never recorded one): the normal sync. Not forced, so it still skips the
+  // transform+write if the sheet's modifiedAt turns out unchanged.
+  const r = await runSync(context, false);
+  return { checked: true, changed: !!r.synced };
+}
+
+module.exports = { runSync, checkForChanges };

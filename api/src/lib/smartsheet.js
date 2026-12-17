@@ -28,6 +28,23 @@ async function fetchSheet() {
   return res.json();
 }
 
+// The crew calendar's version number only (GET /sheets/{id}/version — a tiny
+// response, no rows). It goes up with every change to the sheet, so comparing
+// it to the version the last sync saw tells us whether a full sync is needed.
+// 10 s timeout: this runs behind a background refresh, never worth waiting on.
+async function fetchSheetVersion() {
+  const res = await fetch(`${SMARTSHEET_API_BASE}/sheets/${getSheetId()}/version`, {
+    headers: { Authorization: `Bearer ${getToken()}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Smartsheet version error ${res.status}: ${text}`);
+  }
+  const body = await res.json();
+  return body && body.version != null ? Number(body.version) : null;
+}
+
 // Fetches a single attachment's metadata, which is the only place Smartsheet
 // exposes a download `url` — and only as a short-lived temporary link (the
 // sheet-level include=attachments returns id/name/mimeType but no url). The
@@ -1368,6 +1385,7 @@ module.exports = {
   deleteJobRow,
   addJobRow,
   addJobRows,
+  fetchSheetVersion,
   addRowAttachment,
   fetchReportByJobId,
   fetchAttachmentBytes,

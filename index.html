@@ -7460,6 +7460,13 @@ const JCITDispatch=(function(){
     bgRefreshBusy=true;
     const hadError=!!dispatchLoadError;
     let changed=false, data=null;
+    // First nudge the server to pick up edits made straight in Smartsheet (the
+    // scheduled sync really runs only every few hours). Cheap and throttled
+    // server-side to one check a minute for everyone; failure is ignored.
+    try{
+      const tk=await getApiTokenSilent();
+      await fetch('/api/dispatch/sync-check',{method:'POST',headers:{'X-Jetcity-Authorization':'Bearer '+tk},signal:(window.AbortSignal&&AbortSignal.timeout)?AbortSignal.timeout(20000):undefined});
+    }catch(_){}
     try{ data=await fetchDispatchData(true); }
     catch(e){ dispatchLoadError=describeLoadError(e); }
     // Availability for the week on screen can change too (people submitting).

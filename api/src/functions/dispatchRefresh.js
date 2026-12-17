@@ -1,6 +1,6 @@
 const { app } = require('@azure/functions');
 const { requireUser, authErrorResponse } = require('../lib/auth');
-const { runSync } = require('./smartsheetSync');
+const { runSync, checkForChanges } = require('./smartsheetSync');
 
 // User-triggered "Refresh" for the Dispatch board and Crew calendar. Lets a
 // signed-in @jetcityit.com user pull the latest from the "JCIT 2026 Crew
@@ -33,6 +33,30 @@ app.http('dispatchRefresh', {
       return { jsonBody: result };
     } catch (e) {
       return authErrorResponse(e, context);
+    }
+  },
+});
+
+// The site's 5-minute background refresh calls this before re-reading
+// /api/dispatch: "has the sheet changed? if so, sync it". Throttled across
+// everyone to one real check a minute, and a check is one tiny Smartsheet call
+// (see checkForChanges in smartsheetSync.js). Never fails the caller: if
+// Smartsheet is slow or down, the board just keeps what it has.
+app.http('dispatchSyncCheck', {
+  methods: ['POST'],
+  authLevel: 'anonymous',
+  route: 'dispatch/sync-check',
+  handler: async (request, context) => {
+    try {
+      await requireUser(request);
+    } catch (e) {
+      return authErrorResponse(e, context);
+    }
+    try {
+      return { jsonBody: await checkForChanges(context) };
+    } catch (e) {
+      context.log(`dispatch sync-check failed: ${String((e && e.message) || e).slice(0, 200)}`);
+      return { jsonBody: { checked: false, changed: false, error: true } };
     }
   },
 });
