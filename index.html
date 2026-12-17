@@ -314,7 +314,39 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .info-link{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:14px}
 .info-link:hover{background:var(--surface2)}
 .info-link svg{flex:none;color:var(--text3)}
-/* ── Amazon buildings modal ── */
+/* ── One style for pop-ups (jcNotify / jcConfirm / jcPrompt) ── */
+#jc-toasts{position:fixed;left:0;right:0;bottom:20px;z-index:9600;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px;pointer-events:none}
+.jc-toast{pointer-events:auto;display:flex;align-items:center;gap:10px;max-width:min(520px,100%);box-sizing:border-box;border-radius:10px;padding:6px 6px 6px 14px;font-size:14px;line-height:1.4;box-shadow:0 6px 20px rgba(15,23,36,.22);animation:jc-in .2s ease-out}
+.jc-toast-ok,.jc-toast-info{background:var(--text);color:#fff}
+.jc-toast-ok .jc-toast-ic{color:var(--green-mid)}
+.jc-toast-info .jc-toast-ic{color:#9DB4FF}
+.jc-toast-error{background:var(--unavail-bg);color:#8A1C1C;border:1px solid var(--unavail-border)}
+.jc-toast-ic{display:flex;flex:none}
+.jc-toast-tx{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-line;padding:5px 0}
+.jc-toast-x{flex:none;width:36px;height:36px;border:0;background:none;color:inherit;cursor:pointer;border-radius:8px;display:flex;align-items:center;justify-content:center;opacity:.8}
+.jc-toast-x:hover{opacity:1;background:rgba(127,127,127,.15)}
+.jc-out{opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s}
+.jc-ov{position:fixed;inset:0;z-index:9500;background:rgba(15,23,36,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.jc-dlg{width:100%;max-width:440px;box-sizing:border-box;background:var(--surface);color:var(--text);border-radius:14px;box-shadow:0 8px 40px rgba(15,23,36,.25);padding:22px 24px;display:flex;flex-direction:column;gap:10px;max-height:90vh;overflow-y:auto;animation:jc-pop .16s ease-out;font-family:inherit}
+.jc-title{margin:0;font-size:18px;font-weight:700;line-height:1.3}
+.jc-body{font-size:14px;color:var(--text2);white-space:pre-line;overflow-wrap:anywhere}
+.jc-body b{color:var(--text)}
+.jc-body ul{margin:4px 0 0;padding-left:18px;white-space:normal}
+.jc-btns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:6px}
+.jc-btn{font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 18px;border-radius:8px;cursor:pointer;border:1.5px solid var(--border2);background:var(--surface);color:var(--text)}
+.jc-btn:hover{background:var(--surface2)}
+.jc-btn:focus-visible,.jc-toast-x:focus-visible{outline:3px solid var(--green-mid);outline-offset:2px}
+.jc-go{background:var(--green-dark);border-color:var(--green-dark);color:#fff}.jc-go:hover{background:#0a5a46}
+.jc-red{background:#B42318;border-color:#B42318;color:#fff}.jc-red:hover{background:#912018}
+.jc-row{display:flex;gap:8px}
+.jc-lbl{font-size:13px;font-weight:600;color:var(--text2)}
+.jc-field{flex:1;min-width:0;width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:0 12px;min-height:44px;border:1.5px solid var(--border2);border-radius:8px;background:var(--surface);color:var(--text)}
+.jc-field:focus{outline:none;border-color:var(--green)}
+@keyframes jc-in{from{transform:translateY(12px);opacity:0}}
+@keyframes jc-pop{from{transform:scale(.97);opacity:0}}
+@media (max-width:480px){.jc-btns{flex-direction:column-reverse}.jc-btns .jc-btn{width:100%}}
+@media (prefers-reduced-motion:reduce){.jc-toast,.jc-dlg{animation:none}.jc-out{transition:none}}
+/* ── Plan day picker ── */
 .pp-day-row{display:flex;gap:10px;align-items:flex-start;padding:9px 4px;border-bottom:1px solid var(--border);cursor:pointer}
 .pp-day-row:hover{background:var(--surface2)}
 .dp-modal .pp-day-row input[type=checkbox]{width:18px;height:18px;padding:0;margin:2px 0 0;flex:none;accent-color:var(--green-dark)}
@@ -324,6 +356,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .pp-day-sub{display:block;font-size:12px;color:var(--text3)}
 .pp-day-tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--green-light);color:var(--green-dark);font-weight:600}
 .pp-day-h{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text3);padding:10px 4px 4px}
+/* ── Amazon buildings modal ── */
 .ab-q{width:100%;padding:9px 11px;border-radius:8px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text);font-size:14px;font-family:inherit;outline:none}
 .ab-q:focus{border-color:var(--green)}
 .ab-row{display:flex;gap:12px;align-items:flex-start;padding:9px 2px;border-bottom:1px solid var(--border)}
@@ -7580,6 +7613,101 @@ async function confirmClear(){
   if(confirm('Clear all submissions for week of '+getSelectedWeek().label+'?\n\nPeople who have a default week set will still show from it (a default is removed by the person, not here).')){await deleteAll();renderManager();}
 }
 
+// ── One style for pop-ups ────────────────────────────────────────────────────
+// These replace the browser's own alert / confirm / prompt boxes, which show our web address as a title, say "OK"
+// and "Cancel" whatever the question, freeze the page and look different on every phone. Four kinds:
+//   jcNotify(text,{kind,log})  'ok' (fades after 4 s) · 'info' (fades after 7 s) · 'error' (stays until closed, and is
+//                          sent to the Problems log unless log:false). Never blocks.
+//   jcConfirm({title, body | html, yes, no, danger}) → Promise<boolean>. Esc, a tap outside and the "no" button are
+//                          always the safe answer. danger = red button, only for things that can't be undone.
+//   jcPrompt({title, body, value, label, copy, yes, no}) → Promise<string|null>. copy:true = a read-only link with a
+//                          Copy button (for share links); otherwise a text box (null = cancelled).
+// `html` is trusted markup the caller has already escaped; everything else is shown as text.
+var JC_TOAST_MS={ok:4000,info:7000};
+function jcToastBox(){
+  var box=document.getElementById('jc-toasts');
+  if(!box){ box=document.createElement('div'); box.id='jc-toasts'; box.setAttribute('aria-live','polite'); document.body.appendChild(box); }
+  return box;
+}
+function jcNotify(text,opts){
+  opts=opts||{}; var kind=opts.kind==='error'||opts.kind==='info'?opts.kind:'ok';
+  var t=document.createElement('div'); t.className='jc-toast jc-toast-'+kind;
+  if(kind==='error') t.setAttribute('role','alert');
+  var icon=kind==='ok'?'<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
+    :'<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>';
+  t.innerHTML='<span class="jc-toast-ic">'+icon+'</span><span class="jc-toast-tx"></span><button type="button" class="jc-toast-x" aria-label="Close">'
+    +'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
+  t.querySelector('.jc-toast-tx').textContent=String(text==null?'':text);
+  var gone=false, close=function(){ if(gone) return; gone=true; t.classList.add('jc-out'); setTimeout(function(){ t.remove(); },200); };
+  t.querySelector('.jc-toast-x').addEventListener('click',close);
+  var box=jcToastBox(); box.appendChild(t);
+  while(box.children.length>4) box.firstChild.remove();
+  if(kind!=='error'){ var ms=opts.ms||JC_TOAST_MS[kind], timer=setTimeout(close,ms);
+    t.addEventListener('mouseenter',function(){ clearTimeout(timer); }); t.addEventListener('mouseleave',function(){ timer=setTimeout(close,2000); }); }
+  else if(opts.log!==false){ try{ if(typeof clog==='function') clog('save',String(text||'').slice(0,300)); }catch(_){} } // the server's Problems log takes 'save' for these
+  return close;
+}
+// The shared dialog behind jcConfirm / jcPrompt. Resolves with the answer; restores focus to where it was.
+function jcDialog(o,extraHtml,onOpen,answer){
+  return new Promise(function(resolve){
+    var back=document.activeElement, ov=document.createElement('div'); ov.className='jc-ov';
+    var tid='jc-t-'+Date.now();
+    ov.innerHTML='<div class="jc-dlg" role="dialog" aria-modal="true" aria-labelledby="'+tid+'">'
+      +'<h2 class="jc-title" id="'+tid+'"></h2><div class="jc-body"></div>'+(extraHtml||'')
+      +'<div class="jc-btns"><button type="button" class="jc-btn" data-jc="no"></button>'
+      +(o.yes===false?'':'<button type="button" class="jc-btn '+(o.danger?'jc-red':'jc-go')+'" data-jc="yes"></button>')+'</div></div>';
+    ov.querySelector('.jc-title').textContent=o.title||'Are you sure?';
+    var body=ov.querySelector('.jc-body');
+    if(o.html) body.innerHTML=o.html; else if(o.body) body.textContent=o.body; else body.remove();
+    ov.querySelector('[data-jc="no"]').textContent=o.no||'Cancel';
+    var yb=ov.querySelector('[data-jc="yes"]'); if(yb) yb.textContent=o.yes||'OK';
+    var done=false;
+    function finish(v){ if(done) return; done=true; window.removeEventListener('keydown',onKey,true); ov.remove(); try{ if(back&&back.focus) back.focus(); }catch(_){} resolve(v); }
+    function onKey(ev){
+      if(ev.key==='Escape'){ ev.preventDefault(); ev.stopImmediatePropagation(); finish(answer(false)); return; }
+      if(ev.key==='Tab'){ // keep Tab inside the dialog
+        var f=[].slice.call(ov.querySelectorAll('button,input,textarea,select')).filter(function(x){ return !x.disabled; });
+        if(!f.length) return; var i=f.indexOf(document.activeElement);
+        if(ev.shiftKey&&i<=0){ ev.preventDefault(); f[f.length-1].focus(); } else if(!ev.shiftKey&&i===f.length-1){ ev.preventDefault(); f[0].focus(); }
+      }
+    }
+    // Clicks stay inside: the board's own click handling never sees them.
+    ov.addEventListener('click',function(ev){
+      ev.stopPropagation();
+      if(ev.target===ov){ finish(answer(false)); return; }
+      var b=ev.target.closest('[data-jc]'); if(!b) return;
+      if(b.getAttribute('data-jc')==='no') finish(answer(false));
+      else if(b.getAttribute('data-jc')==='yes') finish(answer(true));
+    });
+    window.addEventListener('keydown',onKey,true);
+    document.body.appendChild(ov);
+    if(onOpen) onOpen(ov,finish);
+    // A dangerous question starts on the safe button; others on the main one.
+    var first=ov.querySelector('[data-jc-copy]')||onOpen&&ov.querySelector('.jc-field:not([readonly])')||ov.querySelector(o.danger||o.yes===false?'[data-jc="no"]':'[data-jc="yes"]');
+    if(first) setTimeout(function(){ first.focus(); if(first.select&&first.tagName==='INPUT') first.select(); },0);
+  });
+}
+function jcConfirm(o){ return jcDialog(o||{},'',null,function(v){ return v; }); }
+function jcPrompt(o){
+  o=o||{};
+  var id='jc-f-'+Date.now();
+  var field=o.copy
+    ?'<div class="jc-row"><input id="'+id+'" class="jc-field" readonly aria-label="'+esc(o.label||'Link')+'"/><button type="button" class="jc-btn jc-go" data-jc-copy>Copy</button></div>'
+    :'<label class="jc-lbl" for="'+id+'">'+esc(o.label||'')+'</label><input id="'+id+'" class="jc-field" maxlength="'+(o.max||200)+'"/>';
+  if(o.copy){ o=Object.assign({},o,{yes:false,no:o.no||'Done'}); }
+  var input=null;
+  return jcDialog(o,field,function(ov,finish){
+    input=ov.querySelector('.jc-field'); input.value=o.value==null?'':String(o.value);
+    if(!o.copy) input.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); finish(input.value); } });
+    var cb=ov.querySelector('[data-jc-copy]');
+    if(cb) cb.addEventListener('click',function(){
+      var ok=function(){ cb.textContent='Copied'; };
+      try{ navigator.clipboard.writeText(input.value).then(ok,function(){ input.select(); document.execCommand('copy'); ok(); }); }
+      catch(_){ input.select(); try{ document.execCommand('copy'); ok(); }catch(__){} }
+    });
+  },function(v){ return o.copy?null:(v?(input?input.value:''):null); });
+}
+
 // ── Crew calendar / Dispatch board ──────────────────────────────────────────
 // Shared job-assignment engine used by both the read-only "Crew calendar" tab
 // (visible to all signed-in crew) and the editable "Dispatch" sub-tab inside
@@ -8171,7 +8299,9 @@ const JCITDispatch=(function(){
       if(!res.ok) return true;
       const d=await res.json(), w=(d&&d.warnings)||[];
       if(!w.length) return true;
-      return confirm('Heads up before you save:\n\n'+w.map(function(x){ return '• '+x.name+'\n     '+x.issues.map(function(i){ return i.label; }).join('\n     '); }).join('\n\n')+'\n\nAssign anyway?');
+      return await jcConfirm({ title:'Heads up before you save',
+        html:'<ul>'+w.map(function(x){ return '<li><b>'+esc(x.name)+'</b>: '+x.issues.map(function(i){ return esc(i.label); }).join('; ')+'</li>'; }).join('')+'</ul>',
+        yes:'Assign anyway', no:'Go back' });
     }catch(_){ return true; }
   }
 
@@ -8187,7 +8317,7 @@ const JCITDispatch=(function(){
     setJobStatus(id,target).then(function(){ const m=document.getElementById('dp-status-msg'); if(m) m.textContent='Saved ✓'; const s2=document.getElementById('dp-status'); if(s2) s2.disabled=false; sel.disabled=false; }).catch(function(err){
       sel.disabled=false;
       j.status=prev; if(modal&&modal.type==='detail') modal.job=j; renderModalRoot(); refreshActiveView();
-      alert('Could not change the status, so it was put back.\n'+String(err.message||err).slice(0,140));
+      jcNotify('Couldn’t change the status, so it was put back.\n'+String(err.message||err).slice(0,140),{kind:'error'});
     });
   }
 
@@ -8515,7 +8645,7 @@ const JCITDispatch=(function(){
     ov.addEventListener('click',(e)=>{ const c=e.target.closest('[data-rp]'); if(!c){ if(e.target===ov) cleanup(); return; } const a=c.getAttribute('data-rp');
       if(a==='close'){ cleanup(); return; }
       if(a==='all'||a==='none'){ ov.querySelectorAll('.dp-rp-chk').forEach(cb=>{cb.checked=(a==='all'); const w=cb.closest('.dp-rpt-fieldwrap'); if(w) w.classList.toggle('dp-rpt-field-off',!cb.checked);}); return; }
-      if(a==='fwd'){ const inc=[...ov.querySelectorAll('.dp-rp-chk:checked')].map(cb=>cb.getAttribute('data-label')); if(!inc.length){ alert('Select at least one field to include.'); return; } forwardReport(j,fields,inc); }
+      if(a==='fwd'){ const inc=[...ov.querySelectorAll('.dp-rp-chk:checked')].map(cb=>cb.getAttribute('data-label')); if(!inc.length){ jcNotify('Select at least one field to include.',{kind:'info'}); return; } forwardReport(j,fields,inc); }
     });
     // Dim a field the moment it's unticked, so what's excluded from the forward
     // is obvious at a glance.
@@ -8586,7 +8716,7 @@ const JCITDispatch=(function(){
     return res.json();
   }
   async function forwardReport(j,fields,include){
-    if(!fields){ try{ const r=await fetchReport(j.id); if(!r||!r.found){ alert('No linked report to forward yet. Only reports filed via the app’s “Daily report” button are linked.'); return; } fields=r.fields||[]; }catch(e){ alert('Could not load the report to forward.'); return; } }
+    if(!fields){ try{ const r=await fetchReport(j.id); if(!r||!r.found){ jcNotify('No linked report to forward yet. Only reports filed with the app’s “Daily report” button are linked.',{kind:'info'}); return; } fields=r.fields||[]; }catch(e){ jcNotify('Couldn’t load the report to forward.',{kind:'error'}); return; } }
     // Searchable dropdown (native <datalist>) of client contacts AND JCIT staff:
     // type to filter by name/email, or enter any address. Prefilled with this
     // job's Client Mover email when it has one.
@@ -9096,7 +9226,7 @@ const JCITDispatch=(function(){
             if(atts.length){ btn.textContent='Uploading…'; await uploadAttachments(cur.id,atts); }
             if(pendingSheet!==undefined){
               try{ await saveJobLink(cur.id,pendingSheet); }
-              catch(le){ alert('Job saved, but the Smartsheet link could not be saved: '+String(le.message||le).slice(0,140)); }
+              catch(le){ jcNotify('Job saved, but the Smartsheet link couldn’t be saved: '+String(le.message||le).slice(0,140),{kind:'error'}); }
             }
             pendingAtts=[]; pendingSheet=undefined;
             await reloadDispatch();
@@ -9108,7 +9238,7 @@ const JCITDispatch=(function(){
             if(/40[34]|Not Found|1006/.test(m)){
               // The row was deleted in Smartsheet since this tab loaded — the
               // job is a stale ghost. Tell the user plainly and refresh it away.
-              alert('This job no longer exists in Smartsheet — it was likely deleted. Refreshing the board.');
+              jcNotify('This job no longer exists in Smartsheet. It was likely deleted, so the board is refreshing.',{kind:'info'});
               modal=null; renderModalRoot();
               try{ await refreshFromSmartsheet(); }catch(_){}
               refreshActiveView();
@@ -9144,7 +9274,7 @@ const JCITDispatch=(function(){
             modal=null; renderModalRoot();
             try{ await refreshFromSmartsheet(); }catch(_){}
             refreshActiveView();
-            alert(String(err.message||err)+'\nCrew, attachments and links were not added to the days that were created.');
+            jcNotify(String(err.message||err)+'\nCrew, attachments and links were not added to the days that were created.',{kind:'error'});
             return;
           }
           btn.disabled=false; btn.textContent=orig;
@@ -9183,7 +9313,7 @@ const JCITDispatch=(function(){
         pendingAtts=[]; pendingSheet=undefined; resetPendingCrew(); resetPendingDays();
         try{ await refreshFromSmartsheet(); }catch(_){ try{ await reloadDispatch(); }catch(__){} }
         modal=null; renderModalRoot(); refreshActiveView();
-        if(problems.length) alert((days.length>1?days.length+' jobs':'Job')+' created, but '+problems.join('; and ')+'.');
+        if(problems.length) jcNotify((days.length>1?days.length+' jobs':'Job')+' created, but '+problems.join('; and ')+'.',{kind:'error'});
       })();
       return;
     }
@@ -9248,10 +9378,10 @@ const JCITDispatch=(function(){
             // Row was already gone in Smartsheet — treat as deleted.
             state.jobs=state.jobs.filter(j=>j.id!==id);
             modal=null; renderModalRoot(); refreshActiveView();
-            alert('That job was already removed from Smartsheet.');
+            jcNotify('That job was already removed from Smartsheet.',{kind:'info'});
           } else {
             btn.disabled=false; btn.textContent=orig;
-            alert('Could not delete the job: '+m.slice(0,180));
+            jcNotify('Couldn’t delete the job: '+m.slice(0,180),{kind:'error'});
           }
         }
       })();
@@ -9259,7 +9389,14 @@ const JCITDispatch=(function(){
     }
     if(act==='cancel-job'){
       const id=el.getAttribute('data-id'); const target=el.getAttribute('data-status'); const cancelling=(target==='Cancelled');
-      if(cancelling && !confirm('Cancel this job? It will show as cancelled (struck through) for everyone, and sync to Smartsheet.')) return;
+      if(cancelling && !el.hasAttribute('data-asked')){
+        const j0=jobById(id);
+        jcConfirm({ title:'Cancel this job?',
+          html:(j0?'<b>'+esc(j0.project||'This job')+'</b>'+(j0.date?' · '+esc(shortDayLabel(j0.date)):'')+'<br>':'')+'It will show struck through for everyone and sync to Smartsheet.',
+          yes:'Cancel job', no:'Keep job', danger:true })
+          .then(ok=>{ if(!ok) return; el.setAttribute('data-asked','1'); try{ onClick({target:el}); }finally{ el.removeAttribute('data-asked'); } });
+        return;
+      }
       const j=jobById(id); if(!j) return;
       // Optimistic: flip now so the card dims/strikes instantly; persist in the
       // background and revert if it fails.
@@ -9270,7 +9407,7 @@ const JCITDispatch=(function(){
         console.error('cancel job failed',err);
         j.status=prevStatus; j.cancelled=prevCancelled; if(modal&&modal.type==='detail') modal.job=j;
         renderModalRoot(); refreshActiveView();
-        alert('Could not update the job — change reverted.\n'+String(err.message||err).slice(0,140));
+        jcNotify('Couldn’t update the job, so the change was put back.\n'+String(err.message||err).slice(0,140),{kind:'error'});
       });
       return;
     }
@@ -9286,7 +9423,7 @@ const JCITDispatch=(function(){
         console.error('report-received failed',err);
         j.reportReceived=prev; if(modal&&modal.type==='detail') modal.job=j;
         renderModalRoot(); refreshActiveView();
-        alert('Could not update the report status — change reverted.\n'+String(err.message||err).slice(0,140));
+        jcNotify('Couldn’t update the report status, so the change was put back.\n'+String(err.message||err).slice(0,140),{kind:'error'});
       });
       return;
     }
@@ -9447,7 +9584,7 @@ const JCITDispatch=(function(){
       });
       e.target.value=''; // reset so the same file can be picked again
       renderPendingAtts();
-      if(rejected.length) alert('Skipped:\n'+rejected.join('\n'));
+      if(rejected.length) jcNotify('Skipped:\n'+rejected.join('\n'),{kind:'error',log:false});
       return;
     }
   }
@@ -9491,7 +9628,7 @@ const JCITDispatch=(function(){
         console.error('save crew failed',err);
         const i=j.technicians.indexOf(name); if(i>=0) j.technicians.splice(i,1);
         refreshActiveView();
-        alert('Could not assign '+name+' — '+String(err.message||err).slice(0,140));
+        jcNotify('Couldn’t assign '+name+': '+String(err.message||err).slice(0,140),{kind:'error'});
       }
     }finally{ delete dropBusy[j.id]; } })();
   }
