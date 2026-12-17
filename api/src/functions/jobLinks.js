@@ -2,6 +2,7 @@ const { app } = require('@azure/functions');
 const { requireUser, requireEditor, authErrorResponse } = require('../lib/auth');
 const { getContainer } = require('../lib/cosmos');
 const { audit } = require('../lib/audit');
+const { planNameKeys } = require('../lib/planNames');
 
 // A calendar job's linked Smartsheet ("📊 Link Smartsheet" in the New / Edit
 // job modal; shown in the job popup). Stored in Cosmos, NOT in the crew
@@ -50,20 +51,22 @@ app.http('jobLinks', {
         // "Project plan" button). Only the links are sent, not the plan body.
         // Newest plan wins when several share a name.
         const { resources: plans } = await container.items.query({
-          query: 'SELECT c.id, c.project, c.sheet, c.maps, c.attachments, c.updatedAt FROM c WHERE STARTSWITH(c.id, @p) ORDER BY c.updatedAt DESC',
+          query: 'SELECT c.id, c.project, c.linkedProjects, c.sheet, c.maps, c.attachments, c.updatedAt FROM c WHERE STARTSWITH(c.id, @p) ORDER BY c.updatedAt DESC',
           parameters: [{ name: '@p', value: PLAN_PREFIX }],
         }).fetchAll();
         const planLinks = {};
         plans.forEach((p) => {
-          const key = String(p.project || '').trim().toLowerCase();
-          if (!key) return;
+          const keys = planNameKeys(p); // its Project name + any other days ticked on the plan
+          if (!keys.length) return;
           const sheet = p.sheet && p.sheet.id ? { id: p.sheet.id, name: p.sheet.name || '', url: p.sheet.url || '' } : null;
           const maps = Array.isArray(p.maps) ? p.maps.filter((m) => m && m.id).map((m) => ({ id: m.id, name: m.name || '' })) : [];
           const files = Array.isArray(p.attachments) ? p.attachments.filter((a) => a && a.id).map((a) => ({ id: String(a.id), name: a.name || 'File', mimeType: a.mimeType || '' })) : [];
-          const cur = planLinks[key] || (planLinks[key] = { planId: p.id, sheet: null, maps: [], attachments: [] });
-          if (!cur.sheet && sheet) cur.sheet = sheet;
-          if (!cur.maps.length && maps.length) cur.maps = maps;
-          if (!cur.attachments.length && files.length) cur.attachments = files;
+          keys.forEach((key) => {
+            const cur = planLinks[key] || (planLinks[key] = { planId: p.id, sheet: null, maps: [], attachments: [] });
+            if (!cur.sheet && sheet) cur.sheet = sheet;
+            if (!cur.maps.length && maps.length) cur.maps = maps;
+            if (!cur.attachments.length && files.length) cur.attachments = files;
+          });
         });
         return { jsonBody: { links, planLinks } };
       }

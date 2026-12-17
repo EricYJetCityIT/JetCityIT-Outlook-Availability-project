@@ -4,6 +4,7 @@ const { requireUser, requirePlanner, requireEditorOrPlanner, authErrorResponse, 
 const { getContainer } = require('../lib/cosmos');
 const ss = require('../lib/smartsheet');
 const { audit } = require('../lib/audit');
+const { cleanLinked } = require('../lib/planNames');
 
 // Project plans (the "Project Planning" tab). Any signed-in @jetcityit.com user
 // can READ a plan (crew pull it up on-site); only the Project Planners group
@@ -116,6 +117,9 @@ function sanitizePlan(body, id, user) {
     project: clean(body.project, 200),
     projectId: clean(body.projectId, 60),
     jobId: clean(body.jobId, 60),
+    // Other calendar job names this plan covers (days named differently from the Project name).
+    linkedProjects: cleanLinked(body.linkedProjects, body.project),
+    linkedKeys: cleanLinked(body.linkedProjects, body.project).map((s) => s.toLowerCase()), // for the ?project= lookup
     client: clean(body.client, 200),
     account: sanitizeAccount(body.account),
     sheet: sanitizeSheet(body.sheet),
@@ -144,6 +148,7 @@ function summarize(p) {
     project: p.project || '',
     projectId: p.projectId || '',
     jobId: p.jobId || '',
+    linkedProjects: Array.isArray(p.linkedProjects) ? p.linkedProjects : [],
     client: p.client || '',
     account: p.account || '',
     sheet: p.sheet && p.sheet.id ? { id: p.sheet.id, name: p.sheet.name || '', url: p.sheet.url || '' } : null,
@@ -183,8 +188,8 @@ app.http('plans', {
           let query;
           if (projectFilter) {
             query = {
-              query: 'SELECT * FROM c WHERE STARTSWITH(c.id, @p) AND LOWER(c.project) = LOWER(@name) ORDER BY c.updatedAt DESC',
-              parameters: [{ name: '@p', value: ID_PREFIX }, { name: '@name', value: projectFilter }],
+              query: 'SELECT * FROM c WHERE STARTSWITH(c.id, @p) AND (LOWER(c.project) = LOWER(@name) OR ARRAY_CONTAINS(c.linkedKeys, @lname)) ORDER BY c.updatedAt DESC',
+              parameters: [{ name: '@p', value: ID_PREFIX }, { name: '@name', value: projectFilter }, { name: '@lname', value: String(projectFilter).trim().toLowerCase() }],
             };
           } else if (jobIdFilter) {
             query = {

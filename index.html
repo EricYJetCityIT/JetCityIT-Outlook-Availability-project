@@ -315,6 +315,15 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .info-link:hover{background:var(--surface2)}
 .info-link svg{flex:none;color:var(--text3)}
 /* ── Amazon buildings modal ── */
+.pp-day-row{display:flex;gap:10px;align-items:flex-start;padding:9px 4px;border-bottom:1px solid var(--border);cursor:pointer}
+.pp-day-row:hover{background:var(--surface2)}
+.dp-modal .pp-day-row input[type=checkbox]{width:18px;height:18px;padding:0;margin:2px 0 0;flex:none;accent-color:var(--green-dark)}
+.pp-day-row > span{flex:1}
+.pp-day-when{display:block;font-size:12px;font-weight:600;color:var(--text2)}
+.pp-day-name{display:block;font-size:14px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.pp-day-sub{display:block;font-size:12px;color:var(--text3)}
+.pp-day-tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--green-light);color:var(--green-dark);font-weight:600}
+.pp-day-h{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text3);padding:10px 4px 4px}
 .ab-q{width:100%;padding:9px 11px;border-radius:8px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text);font-size:14px;font-family:inherit;outline:none}
 .ab-q:focus{border-color:var(--green)}
 .ab-row{display:flex;gap:12px;align-items:flex-start;padding:9px 2px;border-bottom:1px solid var(--border)}
@@ -9506,18 +9515,19 @@ const JCITDispatch=(function(){
   // project name like "Amazon P-926303 ..." can span dozens of dated rows
   // over many months, so an unbounded list is mostly noise for "which job is
   // this plan about right now").
-  async function searchJobs(query){
+  async function searchJobs(query,opts){
     await ensureLoaded();
     const q=String(query||'').trim().toLowerCase();
     const today=new Date(); today.setHours(0,0,0,0);
-    const from=new Date(today); from.setDate(from.getDate()-7);
-    const to=new Date(today); to.setDate(to.getDate()+14);
+    const back=opts&&opts.back!=null?opts.back:7, ahead=opts&&opts.ahead!=null?opts.ahead:14, limit=opts&&opts.limit||40; // the plan day picker looks wider
+    const from=new Date(today); from.setDate(from.getDate()-back);
+    const to=new Date(today); to.setDate(to.getDate()+ahead);
     const fromIso=toISO(from), toIso=toISO(to);
     const matches=state.jobs.filter(j=>{
       if(!j.date||j.date<fromIso||j.date>toIso) return false;
       return !q || (j.project||'').toLowerCase().includes(q) || (j.client||'').toLowerCase().includes(q);
     });
-    return matches.slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).slice(0,40).map(j=>({
+    return matches.slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.startTime||'').localeCompare(String(b.startTime||''))).slice(0,limit).map(j=>({
       id:j.id, project:j.project||'', client:j.client||'', date:j.date||'', startTime:j.startTime||'',
       leadNames:crewOf(j).filter(c=>c.lead).map(c=>c.name)
     }));
@@ -9844,6 +9854,7 @@ var ppCurrent=null;     // plan shown in the detail view (for Edit/Delete)
 var ppEditingId=null;   // id being edited (null = creating a new plan)
 var ppEditingJobId=null;   // linked dispatch job id carried through the edit form (jobId isn't a visible field)
 var ppEditingClient='';    // linked job's client, same treatment
+var ppEditingLinked=[];    // other calendar job names this plan also covers (days named differently, e.g. "… Day 2")
 var ppEditingSheet=null;   // linked Smartsheet {id,name,url} on the edit form, or null
 var ppEditingAtts=[];      // plan files [{id,name,mimeType}] on the edit form (sheet-level attachments on the crew calendar sheet)
 var ppEditingMaps=[];      // linked floor maps [{id,name}] on the edit form (Testers pick them)
@@ -9851,7 +9862,9 @@ var ppEditingMaps=[];      // linked floor maps [{id,name}] on the edit form (Te
 function ppEl(){ return document.getElementById('pp-root'); }
 function ppTel(p){ return 'tel:'+String(p||'').replace(/[^0-9+]/g,''); }
 function ppTotal(rows){ return (rows||[]).reduce(function(a,r){ return a+(parseInt(r.hc,10)||0); },0); }
-function ppWhen(iso){ try{ var d=new Date(iso); if(isNaN(d.getTime())) return ''; return d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}); }catch(e){ return ''; } }
+// A bare calendar date ("2026-12-18", as jobs carry it) is read as that local day; new Date() alone would read it as UTC
+// midnight and show the day before here.
+function ppWhen(iso){ try{ var s=String(iso||''); var d=/^\d{4}-\d{2}-\d{2}$/.test(s)?new Date(s+'T00:00:00'):new Date(s); if(isNaN(d.getTime())) return ''; return d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}); }catch(e){ return ''; } }
 
 async function ppFetch(path,opts){
   var token=await getApiToken();
@@ -10521,6 +10534,7 @@ function ppRenderDetail(p,canEdit){
   var root=ppEl(); if(!root) return; p=p||{}; ppCurrent=p;
   var sub=[]; var acct=PP_ACCOUNTS[ppAccountOf(p)]; if(acct) sub.push(acct.icon+' '+esc(acct.label)); if(p.projectId) sub.push(esc(p.projectId)); if(p.planDate) sub.push(esc(p.planDate));
   var html='<div class="section-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><button class="btn btn-sm pp-noprint" onclick="renderPlanning()" style="margin-bottom:8px">← All plans</button><h1 style="margin:0">'+(esc(p.project)||'Untitled plan')+'</h1>'+(sub.length?'<p style="margin-top:4px">'+sub.join(' · ')+'</p>':'')+'</div>'+(p.bisDate?'<span style="background:var(--red);color:#fff;font-size:12px;font-weight:600;padding:4px 10px;border-radius:6px;white-space:nowrap">BIS deadline '+esc(p.bisDate)+'</span>':'')+'</div>';
+  if(Array.isArray(p.linkedProjects)&&p.linkedProjects.length) html+='<div class="pp-noprint" style="font-size:12px;color:var(--text3);margin:0 0 12px">📅 Also shows on calendar jobs named '+p.linkedProjects.map(function(n){ return '“'+esc(n)+'”'; }).join(', ')+'</div>';
   html+=ppDetailBodyHtml(p);
   html+='<div class="pp-sec pp-noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:14px">';
   html+='<button class="btn btn-sm" onclick="window.print()">🖨 Print</button>';
@@ -10537,6 +10551,7 @@ function ppTlErow(r){ r=r||{}; return '<div class="pp-erow" data-erow>'+ppInput(
 function openPlanEdit(plan){
   ppWire(); var root=ppEl(); if(!root) return; plan=plan||{}; ppEditingId=plan.id||null;
   ppEditingJobId=plan.jobId||null; ppEditingClient=plan.client||'';
+  ppEditingLinked=Array.isArray(plan.linkedProjects)?plan.linkedProjects.slice():[];
   ppEditingSheet=plan.sheet&&plan.sheet.id?plan.sheet:null;
   ppEditingMaps=Array.isArray(plan.maps)?plan.maps.slice():[];
   ppEditingAtts=Array.isArray(plan.attachments)?plan.attachments.slice():[];
@@ -10582,7 +10597,7 @@ async function ppSave(root){
   var msg=root.querySelector('[data-msg]'), btn=root.querySelector('[data-save]');
   var g=function(f){ var el=root.querySelector('#pp-form [data-f="'+f+'"]'); return el?el.value.trim():''; };
   var payload={ project:g('project'), projectId:g('projectId'), planDate:g('planDate'), bisDate:g('bisDate'), account:g('account'),
-    jobId:ppEditingJobId||'', client:ppEditingClient||'', sheet:ppEditingSheet||null, maps:ppEditingMaps, attachments:ppEditingAtts,
+    jobId:ppEditingJobId||'', client:ppEditingClient||'', linkedProjects:ppEditingLinked, sheet:ppEditingSheet||null, maps:ppEditingMaps, attachments:ppEditingAtts,
     scope:g('scope'), pmhc:g('pmhc'), requirements:g('requirements'),
     managers:ppCollectRows(root,'managers'), leads:ppCollectRows(root,'leads'),
     disconnect:ppCollectRows(root,'disconnect'), reconnect:ppCollectRows(root,'reconnect'), timeline:ppCollectRows(root,'timeline') };
@@ -10666,8 +10681,9 @@ function ppOnClick(ev){
   if(add){ var id=add.getAttribute('data-add'); var c=root.querySelector('[data-rows="'+id+'"]'); if(c){ var h=id==='managers'?ppContactErow('managers'):id==='leads'?ppContactErow('leads'):id==='timeline'?ppTlErow():ppFloorErow(); c.insertAdjacentHTML('beforeend',h); } return; }
   if(ev.target.closest('[data-del]')){ var er=ev.target.closest('[data-erow]'); if(er) er.remove(); return; }
   if(ev.target.closest('[data-cancel]')){ if(ppEditingId) openPlan(ppEditingId); else renderPlanning(); return; }
-  if(ev.target.closest('[data-pp-link]')){ ppPickJobModal(function(job){ ppApplyJobLink(root,job); }); return; }
-  if(ev.target.closest('[data-pp-unlink]')){ ppEditingJobId=null; ppEditingClient=''; ppRenderLinkNote(root); return; }
+  if(ev.target.closest('[data-pp-link]')){ ppPickDaysModal(root); return; }
+  if(ev.target.closest('[data-pp-unlink]')){ ppEditingJobId=null; ppEditingClient=''; ppEditingLinked=[]; ppRenderLinkNote(root); return; }
+  var ul=ev.target.closest('[data-pp-unlink-name]'); if(ul){ var ui=parseInt(ul.getAttribute('data-pp-unlink-name'),10); ppEditingLinked=ppEditingLinked.filter(function(_,i){ return i!==ui; }); ppRenderLinkNote(root); return; }
   if(ev.target.closest('[data-pp-sheet]')){ ppPickSheetModal(function(sheet){ ppEditingSheet=sheet; ppRenderSheetNote(root); }); return; }
   if(ev.target.closest('[data-pp-sheet-unlink]')){ ppEditingSheet=null; ppRenderSheetNote(root); return; }
   if(ev.target.closest('[data-pp-att]')){ var fi=root.querySelector('[data-pp-att-file]'); if(fi) fi.click(); return; }
@@ -10684,9 +10700,12 @@ function ppOnClick(ev){
 // picked. ppEditingJobId/ppEditingClient only remember which representative
 // job was picked (for the client name + as a prefill source), not what the
 // link actually matches against at read time (see openJobPlanModal).
+// A plan can also cover other days whose jobs are named differently ("… Day 2"): those names are ppEditingLinked,
+// each listed here with its own ✕, picked in ppPickDaysModal.
 function ppLinkNoteHtml(projectName){
-  if(!ppEditingJobId) return '';
-  return '🔗 Linked to calendar jobs named “<b>'+esc(projectName||'')+'</b>”'+(ppEditingClient?' · '+esc(ppEditingClient):'')+' <button type="button" class="btn btn-ghost btn-sm" data-pp-unlink style="padding:0 4px;font-size:11px">Unlink</button>';
+  if(!ppEditingJobId&&!ppEditingLinked.length) return '';
+  var extra=ppEditingLinked.map(function(n,i){ return '<div style="margin-top:2px">+ also “<b>'+esc(n)+'</b>” <button type="button" class="btn btn-ghost btn-sm" data-pp-unlink-name="'+i+'" aria-label="Stop showing on '+esc(n)+'" style="padding:0 4px;font-size:11px">✕</button></div>'; }).join('');
+  return '🔗 Shows on calendar jobs named “<b>'+esc(projectName||'')+'</b>”'+(ppEditingClient?' · '+esc(ppEditingClient):'')+' <button type="button" class="btn btn-ghost btn-sm" data-pp-unlink style="padding:0 4px;font-size:11px">Unlink'+(ppEditingLinked.length?' all':'')+'</button>'+extra;
 }
 function ppRenderLinkNote(root){
   var note=root.querySelector('[data-pp-linknote]'); if(!note) return;
@@ -10864,41 +10883,83 @@ function ppPickMapModal(onPick){
   setTimeout(function(){ q.focus(); },0);
 }
 
-// Small search-and-pick overlay over JCITDispatch.searchJobs (the only way
-// top-level pp* code can reach the live calendar's job list).
-function ppPickJobModal(onPick){
+// "🔗 Link to calendar" on the plan form: tick every day (calendar job) the plan is for, like New job's "More days".
+// Plans match jobs by NAME, so ticking a job ticks every job with that exact name, and the plan's own Project name
+// is always covered. Jobs whose name differs only by a start time in front or "Day N" at the end are listed first as
+// likely days of the same project, but nothing is ticked for the planner.
+function ppDayLabel(iso){ var d=new Date(String(iso)+'T00:00:00'); return isNaN(d.getTime())?String(iso||''):d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}); }
+function ppBaseName(s){
+  return String(s||'').toLowerCase()
+    .replace(/^\s*\d{1,2}(:\d{2})?\s*(am|pm)?\s*[-–:]?\s+/,'')      // "13:00 ", "8:00AM - "
+    .replace(/[\s,\-–]*\(?\bday\s*\d+\)?\s*$/,'')                    // " - Day 2", "(Day 3)"
+    .replace(/[^a-z0-9]+/g,' ').trim();
+}
+function ppPickDaysModal(root){
+  var projEl=root.querySelector('#pp-form [data-f="project"]');
+  var own=(projEl?projEl.value:'').trim(), ownK=own.toLowerCase(), ownBase=ppBaseName(own);
+  var picked={}; ppEditingLinked.forEach(function(n){ var t=String(n).trim(); if(t) picked[t.toLowerCase()]=t; });
+  var all=[];
+  var keyOf=function(j){ return String(j.project||'').trim().toLowerCase(); };
+  var isOn=function(k){ return !!k&&(k===ownK||!!picked[k]); };
   var ov=document.createElement('div'); ov.className='dp-overlay';
-  ov.innerHTML='<div class="dp-modal" style="max-width:460px;width:94vw">'
-    +'<div class="dp-modal-hd"><span class="dp-modal-title">Link to a calendar job</span><button class="dp-close" data-pj="close">✕</button></div>'
-    +'<div class="dp-modal-bd"><input type="text" data-pj-q placeholder="Search by project or client…" style="width:100%;margin-bottom:6px"/><p style="margin:0 0 10px;font-size:11px;color:var(--text3)">Showing jobs from 1 week ago to 2 weeks out</p><div data-pj-results style="max-height:50vh;overflow:auto"></div></div>'
-    +'<div class="dp-modal-ft"><span style="font-size:11px;color:var(--text3)">Links to every job with the picked project name</span><button class="btn btn-sm" data-pj="close">Cancel</button></div></div>';
+  ov.innerHTML='<div class="dp-modal" style="max-width:580px;width:94vw">'
+    +'<div class="dp-modal-hd"><span class="dp-modal-title">Days this plan is for</span><button class="dp-close" data-pd="close" aria-label="Close">✕</button></div>'
+    +'<div class="dp-modal-bd"><p style="margin:0 0 8px;font-size:13px;color:var(--text2)">Tick each day this plan is for. Crew see the plan, its Smartsheet and its files on every ticked job.</p>'
+    +'<input type="text" data-pd-q placeholder="Search by project or client…" aria-label="Search jobs" style="width:100%;margin-bottom:6px"/>'
+    +'<div data-pd-list style="max-height:52vh;overflow-y:auto">Loading jobs…</div></div>'
+    +'<div class="dp-modal-ft" style="gap:8px"><span data-pd-sum style="font-size:12px;color:var(--text3);flex:1"></span><button class="btn btn-sm" data-pd="close">Cancel</button><button class="btn btn-sm btn-primary" data-pd="done">Done</button></div></div>';
   document.body.appendChild(ov);
   var onKey=function(ev){ if(ev.key==='Escape') cleanup(); };
   function cleanup(){ ov.remove(); document.removeEventListener('keydown',onKey); }
   document.addEventListener('keydown',onKey);
-  var q=ov.querySelector('[data-pj-q]'), results=ov.querySelector('[data-pj-results]');
-  var reqId=0;
-  async function runSearch(){
-    var myReq=++reqId;
-    results.innerHTML='<div style="padding:8px 2px;color:var(--text3);font-size:13px">Searching…</div>';
-    try{
-      var list=await JCITDispatch.searchJobs(q.value);
-      if(myReq!==reqId) return; // a newer keystroke's search already superseded this one
-      results._list=list;
-      results.innerHTML=list.length?list.map(function(j,i){
-        return '<button type="button" class="pp-job-pick" data-pj-idx="'+i+'" style="display:block;width:100%;text-align:left;padding:8px 6px;border:none;border-bottom:1px solid var(--border);background:none;cursor:pointer;color:inherit">'
-          +'<div style="font-weight:600;font-size:14px">'+(esc(j.project)||'Untitled')+'</div>'
-          +'<div style="font-size:12px;color:var(--text3)">'+[j.client,j.date?ppWhen(j.date):'',j.startTime].filter(Boolean).map(esc).join(' · ')+'</div></button>';
-      }).join(''):'<div style="padding:8px 2px;color:var(--text3);font-size:13px">No matching jobs.</div>';
-    }catch(e){ if(myReq===reqId) results.innerHTML='<div style="padding:8px 2px;color:var(--red);font-size:13px">Couldn’t search jobs.</div>'; }
+  var q=ov.querySelector('[data-pd-q]'), list=ov.querySelector('[data-pd-list]'), sum=ov.querySelector('[data-pd-sum]');
+  function paintSum(){
+    var n=all.filter(function(j){ return isOn(keyOf(j)); }).length, names=Object.keys(picked).length+(ownK?1:0);
+    sum.textContent=n?('Shows on '+n+' job'+(n>1?'s':'')+(names>1?' ('+names+' names)':'')+' in this window'):'Nothing ticked yet';
   }
-  q.addEventListener('input',runSearch);
-  ov.addEventListener('click',function(ev){
-    if(ev.target===ov||ev.target.closest('[data-pj="close"]')){ cleanup(); return; }
-    var btn=ev.target.closest('[data-pj-idx]');
-    if(btn){ var idx=parseInt(btn.getAttribute('data-pj-idx'),10); var job=results._list&&results._list[idx]; if(job){ cleanup(); onPick(job); } return; }
+  function rowHtml(j,i){
+    var k=keyOf(j), on=isOn(k), mine=!!k&&k===ownK, like=!mine&&!!ownBase&&ppBaseName(j.project)===ownBase;
+    var tag=mine?'This plan\u2019s name':(like?'Similar name':'');
+    return '<label class="pp-day-row"><input type="checkbox" data-pd-i="'+i+'"'+(on?' checked':'')+(mine?' disabled':'')+'/>'
+      +'<span style="min-width:0"><span class="pp-day-when">'+esc([j.date?ppDayLabel(j.date):'',j.startTime].filter(Boolean).join(' · '))+'</span>'
+      +'<span class="pp-day-name">'+(esc(j.project)||'Untitled')+'</span>'
+      +'<span class="pp-day-sub">'+esc(j.client||'')+(tag?'<span class="pp-day-tag">'+esc(tag)+'</span>':'')+'</span></span></label>';
+  }
+  function paint(){
+    var t=q.value.trim().toLowerCase();
+    var rows=all.map(function(j,i){ return {j:j,i:i}; }).filter(function(r){ return !t||(r.j.project+' '+r.j.client).toLowerCase().indexOf(t)>=0; });
+    var top=rows.filter(function(r){ var k=keyOf(r.j); return isOn(k)||(!!ownBase&&ppBaseName(r.j.project)===ownBase); });
+    var rest=rows.filter(function(r){ return top.indexOf(r)<0; });
+    var h='';
+    if(top.length) h+='<div class="pp-day-h">Likely days of this project</div>'+top.map(function(r){ return rowHtml(r.j,r.i); }).join('');
+    if(rest.length) h+='<div class="pp-day-h">'+(top.length?'Other jobs':'Jobs')+' · 3 weeks back to 2 months out</div>'+rest.map(function(r){ return rowHtml(r.j,r.i); }).join('');
+    list.innerHTML=h||'<div style="padding:8px 2px;color:var(--text3);font-size:13px">'+(t?'No matching jobs.':'No jobs on the calendar from 3 weeks back to 2 months out.')+'</div>';
+    paintSum();
+  }
+  list.addEventListener('change',function(ev){
+    var cb=ev.target.closest('[data-pd-i]'); if(!cb) return;
+    var j=all[parseInt(cb.getAttribute('data-pd-i'),10)]; if(!j) return;
+    var k=keyOf(j); if(!k||k===ownK) return;
+    if(cb.checked) picked[k]=String(j.project).trim(); else delete picked[k];
+    // Same name = same link: keep every row with that name in step.
+    list.querySelectorAll('[data-pd-i]').forEach(function(x){ var o=all[parseInt(x.getAttribute('data-pd-i'),10)]; if(o&&keyOf(o)===k) x.checked=cb.checked; });
+    paintSum();
   });
-  runSearch();
+  q.addEventListener('input',paint);
+  ov.addEventListener('click',function(ev){
+    if(ev.target===ov||ev.target.closest('[data-pd="close"]')){ cleanup(); return; }
+    if(!ev.target.closest('[data-pd="done"]')) return;
+    var names=Object.keys(picked).map(function(k){ return picked[k]; });
+    var firstJob=null; all.some(function(j){ var k=keyOf(j); if(k&&picked[k]){ firstJob=j; return true; } return false; });
+    if(!own&&firstJob){ ppApplyJobLink(root,firstJob); own=String(firstJob.project).trim(); }       // no name yet: the first ticked day names the plan
+    else if(!ppEditingJobId&&firstJob){ ppEditingJobId=firstJob.id||null; ppEditingClient=firstJob.client||''; }
+    var ok=own.toLowerCase();
+    ppEditingLinked=names.filter(function(n){ return n.toLowerCase()!==ok; });
+    if(!ppEditingJobId&&own){ var mineJob=null; all.some(function(j){ if(keyOf(j)===ok){ mineJob=j; return true; } return false; }); if(mineJob){ ppEditingJobId=mineJob.id||null; ppEditingClient=ppEditingClient||mineJob.client||''; } }
+    ppRenderLinkNote(root); cleanup();
+  });
+  JCITDispatch.searchJobs('',{back:21,ahead:60,limit:400}).then(function(l){ all=l||[]; paint(); })
+    .catch(function(){ list.innerHTML='<div style="padding:8px 2px;color:var(--red);font-size:13px">Couldn\u2019t load the calendar jobs.</div>'; });
   setTimeout(function(){ q.focus(); },0);
 }
 

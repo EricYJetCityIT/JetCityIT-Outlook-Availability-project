@@ -6,6 +6,7 @@
 const W = require('./workload');
 const { jobDay } = require('./jobAlerts');
 const { normNameKey } = require('./nameKey');
+const { planNameKeys } = require('./planNames');
 
 const MAX_NOTES = 2000;
 const MAX_TEXT = 1500;
@@ -24,12 +25,12 @@ const isDay = (s) => {
 function planByProject(plans) {
   const m = new Map();
   (plans || []).forEach((p) => {
-    const k = projKey(p.project);
-    if (!k || m.has(k)) return;
+    const keys = planNameKeys(p).filter((k) => !m.has(k)); // its Project name + other days ticked on the plan; newest plan wins
+    if (!keys.length) return;
     const contacts = [];
     (p.managers || []).forEach((c) => contacts.push({ role: 'Manager', name: cut(c.name, 120), phone: cut(c.phone, 40), org: cut(c.org, 80) }));
     (p.leads || []).forEach((c) => contacts.push({ role: 'Lead', name: cut(c.name, 120), phone: cut(c.phone, 40), org: cut(c.org, 80) }));
-    m.set(k, {
+    const card = {
       id: p.id, project: cut(p.project, 200), contacts: contacts.filter((c) => c.name || c.phone).slice(0, 12),
       scope: cut(p.scope, MAX_TEXT), requirements: cut(p.requirements, MAX_TEXT),
       disconnect: (p.disconnect || []).slice(0, 30).map((r) => ({ floor: cut(r.floor, 40), hc: Number(r.hc) || 0 })),
@@ -37,7 +38,8 @@ function planByProject(plans) {
       maps: (p.maps || []).filter((x) => x && x.id).slice(0, 20).map((x) => ({ id: String(x.id), name: cut(x.name, 200) })),
       sheet: p.sheet && p.sheet.id ? { id: String(p.sheet.id), name: cut(p.sheet.name, 200), url: /^https:\/\/app\.smartsheet\.(com|eu|au)\//.test(p.sheet.url || '') ? p.sheet.url : '' } : null,
       attachments: (p.attachments || []).filter((a) => a && a.id).slice(0, 30).map((a) => ({ id: String(a.id), name: cut(a.name, 200) || 'File', mimeType: cut(a.mimeType, 120) })),
-    });
+    };
+    keys.forEach((k) => m.set(k, card));
   });
   return m;
 }
