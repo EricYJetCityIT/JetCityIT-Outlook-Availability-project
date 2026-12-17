@@ -315,7 +315,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .info-link:hover{background:var(--surface2)}
 .info-link svg{flex:none;color:var(--text3)}
 /* ── One style for pop-ups (jcNotify / jcConfirm / jcPrompt) ── */
-#jc-toasts{position:fixed;left:0;right:0;bottom:20px;z-index:9600;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px;pointer-events:none}
+#jc-toasts{position:fixed;left:0;right:0;bottom:20px;z-index:9996;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px;pointer-events:none}
 .jc-toast{pointer-events:auto;display:flex;align-items:center;gap:10px;max-width:min(520px,100%);box-sizing:border-box;border-radius:10px;padding:6px 6px 6px 14px;font-size:14px;line-height:1.4;box-shadow:0 6px 20px rgba(15,23,36,.22);animation:jc-in .2s ease-out}
 .jc-toast-ok,.jc-toast-info{background:var(--text);color:#fff}
 .jc-toast-ok .jc-toast-ic{color:var(--green-mid)}
@@ -326,7 +326,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .jc-toast-x{flex:none;width:36px;height:36px;border:0;background:none;color:inherit;cursor:pointer;border-radius:8px;display:flex;align-items:center;justify-content:center;opacity:.8}
 .jc-toast-x:hover{opacity:1;background:rgba(127,127,127,.15)}
 .jc-out{opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s}
-.jc-ov{position:fixed;inset:0;z-index:9500;background:rgba(15,23,36,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.jc-ov{position:fixed;inset:0;z-index:9995;background:rgba(15,23,36,.45);display:flex;align-items:center;justify-content:center;padding:16px}
 .jc-dlg{width:100%;max-width:440px;box-sizing:border-box;background:var(--surface);color:var(--text);border-radius:14px;box-shadow:0 8px 40px rgba(15,23,36,.25);padding:22px 24px;display:flex;flex-direction:column;gap:10px;max-height:90vh;overflow-y:auto;animation:jc-pop .16s ease-out;font-family:inherit}
 .jc-title{margin:0;font-size:18px;font-weight:700;line-height:1.3}
 .jc-body{font-size:14px;color:var(--text2);white-space:pre-line;overflow-wrap:anywhere}
@@ -2452,7 +2452,7 @@ async function expDecide(action){
   catch(e){ document.querySelectorAll('#exp-modal button').forEach(b=>b.disabled=false); if(msg) msg.innerHTML='<span class="fm-warn">'+jsEsc(e.message||e)+'</span>'; }
 }
 async function expDelete(){
-  const id=exp.openId; if(!confirm('Delete this expense? This can’t be undone.')) return;
+  const id=exp.openId; if(!(await jcConfirm({title:'Delete this expense?',body:'This can’t be undone.',yes:'Delete',no:'Keep it',danger:true}))) return;
   try{ await expApi('DELETE','/expenses/'+encodeURIComponent(id)); exp.items=exp.items.filter(x=>x.id!==id); expClose(); expPaint(); }
   catch(e){ const m=document.getElementById('exp-msg'); if(m) m.innerHTML='<span class="fm-warn">'+jsEsc(e.message||e)+'</span>'; }
 }
@@ -2552,7 +2552,7 @@ async function expSave(){
   const body=Object.assign({}, f.v, {kind:f.kind, jobId:job?job.id:'', jobName:job?job.project:'', client:job?job.client:'',
     reply:(document.getElementById('exp-f-reply')||{}).value||''});
   if(f.receipt){ body.receipt=f.receipt; body.receiptRead=f.receiptRead; }
-  if(f.kind==='purchase'&&!f.receipt&&!f.hadReceipt&&!confirm('No receipt photo — send it anyway?')) return;
+  if(f.kind==='purchase'&&!f.receipt&&!f.hadReceipt&&!(await jcConfirm({title:'No receipt photo',body:'Send it anyway?',yes:'Send anyway',no:'Go back'}))) return;
   if(btn) btn.disabled=true; if(msg) msg.textContent='Sending…';
   try{
     const r= f.id? await expApi('PUT','/expenses/'+encodeURIComponent(f.id),body) : await expApi('POST','/expenses',body);
@@ -2847,7 +2847,7 @@ async function finSetFlag(jobId,kind,status){
     const r=await finApi('PUT','/flags/'+encodeURIComponent(jobId),{kind,status});
     const j=fin.data.jobs.find(x=>x.id===jobId); if(j) j.flags=r.flags;
     const keep=fin.openId; finPaint(); if(keep) finOpenJob(keep);
-  }catch(e){ alert('Could not save: '+(e.message||e)); }
+  }catch(e){ jcNotify('Couldn’t save: '+(e.message||e),{kind:'error'}); }
 }
 function finExtraHtml(jobs){
   const filt=fin.extraFilter||'open';
@@ -3050,7 +3050,7 @@ function finExportCsv(){
     rows=[]; jobs.forEach(j=>j.fl.forEach(f=>rows.push([j.date,j.project,j.client,(j.lead||[]).join('; '),FIN_FLAG_LABEL[f.kind],f.text,f.amount||'',(FIN_STATUS.find(s=>s[0]===f.status)||['','Needs a decision'])[1],f.decision&&f.decision.by||'']))); }
   else if(v==='trends'){ head=['Month','Revenue','Cost','Margin','Margin %','Revenue per labor hour','Jobs','Confirmed'];
     rows=finMonthRows(jobs).map(m=>[m.k,m.rev,m.cost,m.rev-m.cost,pctN(m.rev>0?(m.rev-m.cost)/m.rev:null),m.hours>0?m.rev/m.hours:'',m.jobs,m.conf]); }
-  else if(v==='forecast'){ if(!fin.fc.data){ alert('The forecast is still loading.'); return; }
+  else if(v==='forecast'){ if(!fin.fc.data){ jcNotify('The forecast is still loading.',{kind:'info'}); return; }
     head=['Date','Start','Job','Client','Crew','Duration (h)','Labor hours','Expected revenue','Cost','Margin','Based on'];
     rows=finForecastJobs().map(r=>[r.j.date,r.j.startTime||'',r.j.project,r.j.client,r.c.crew,r.j.duration||'',r.c.hours,r.rev,r.cost,r.rev-r.cost,r.basis]); }
   else { name='jobs'; head=['Date','Job','Client','Lead','Crew','Labor hours','Hours from','Units','Units status','Revenue','Cost','Margin','Margin %','Revenue per labor hour'];
@@ -3063,7 +3063,7 @@ function finExportCsv(){
 // Printable report (browser print → "Save as PDF"): summary, clients, monthly
 // chart, open extra billing and every job, on a white page.
 function finPrint(){
-  const jobs=finJobs(); if(!jobs.length){ alert('No jobs in this date range.'); return; }
+  const jobs=finJobs(); if(!jobs.length){ jcNotify('No jobs in this date range.',{kind:'info'}); return; }
   const tot=jobs.reduce((a,j)=>{ a.rev+=j.c.revenue; a.cost+=j.c.cost; a.hours+=j.c.hours; if(j.c.unitsSrc==='confirmed') a.conf++; return a; },{rev:0,cost:0,hours:0,conf:0});
   const months=finMonthRows(jobs), open=[]; jobs.forEach(j=>j.fl.forEach(f=>{ if(!f.status||f.status==='tobill') open.push({j,f}); }));
   const t=(head,rows)=>`<table class="fm-rep-table"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
@@ -3358,9 +3358,9 @@ async function finSaveJob(){
   }catch(e){ msg.innerHTML=`<span class="fm-warn">${jsEsc(e.message||e)}</span>`; }
 }
 async function finClearJob(){
-  const id=fin.openId; if(!id||!confirm('Un-confirm this job\'s units? It goes back to the suggestion from the report.')) return;
+  const id=fin.openId; if(!id||!(await jcConfirm({title:'Un-confirm this job’s units?',body:'They go back to the suggestion from the report.',yes:'Un-confirm',no:'Keep them'}))) return;
   try{ await finApi('DELETE','/jobs/'+encodeURIComponent(id)); const j=fin.data.jobs.find(x=>x.id===id); if(j) j.saved=null; finCloseJob(); finPaint(); }
-  catch(e){ alert(e.message||e); }
+  catch(e){ jcNotify(String(e.message||e),{kind:'error'}); }
 }
 function finCloseJob(){ fin.openId=null; const b=document.getElementById('fin-modal-backdrop'); if(b) b.classList.remove('open'); }
 
@@ -3792,7 +3792,7 @@ async function fmSaveAllOffline(){
   fm.saveAll=null; fm.cachedIds=await fmCachedIds(); if(fm.mode==='list') fmPaint();
 }
 async function fmClearOffline(){
-  if(!confirm('Remove all saved floor plans and job sheets from this device? They\'ll need a signal to open again.')) return;
+  if(!(await jcConfirm({title:'Remove saved floor plans and job sheets?',body:'They’re removed from this device only, and will need a signal to open again.',yes:'Remove',no:'Keep them'}))) return;
   await fmWipeSaved(); fm.cachedIds=new Set(); fm.saveMsg='Saved copies removed from this device.'; if(fm.mode==='list') fmPaint();
 }
 // ── Multi-floor jobs ──
@@ -3943,8 +3943,8 @@ function fmNew(){
     boxes:null, labels:[], crops:[], busy:'', err:'', saving:false};
   fm.mode='new'; fmPaint();
 }
-function fmCancelNew(){
-  if(fm.draft && (fm.draft.boxes||fm.draft.det) && !confirm('Discard this floor plan?')) return;
+async function fmCancelNew(){
+  if(fm.draft && (fm.draft.boxes||fm.draft.det) && !(await jcConfirm({title:'Discard this floor plan?',body:'What you’ve done on it so far won’t be saved.',yes:'Discard',no:'Keep editing',danger:true}))) return;
   fm.draft=null; fmLoadList();
 }
 
@@ -4271,7 +4271,7 @@ function fmUpdateReviewStatus(){
 async function fmSaveDraft(){
   const d=fm.draft; if(!d||!d.sheet||!d.disp||d.saving) return;
   const blank=(d.boxes||[]).filter((b,i)=>!(d.labels[i]||'').trim()).length;
-  if(blank && !confirm(`${blank} of ${d.boxes.length} desks have no number yet, so they won't match any row in the sheet. Save anyway? (You can number them later with Edit pins.)`)) return;
+  if(blank && !(await jcConfirm({title:`${blank} of ${d.boxes.length} desks have no number yet`,body:'They won’t match any row in the sheet. You can number them later with Edit pins.',yes:'Save anyway',no:'Go back'}))) return;
   d.saving=true; d.err=''; fmPaint();
   try{
     const blob=await new Promise((res,rej)=>d.disp.toBlob(b=>b?res(b):rej(new Error('Could not encode the floor plan image')),'image/jpeg',0.85));
@@ -4299,9 +4299,9 @@ function fmBatchNew(){
   fm.mode='batch'; fmPaint();
   JCITDispatch.searchJobs('').then(list=>{ if(!fm.batch) return; fm.batch.projects=[...new Set((list||[]).map(j=>String(j.project||'').trim()).filter(Boolean))].sort(); const dl=document.getElementById('fm-b-proj-names'); if(dl) dl.innerHTML=fm.batch.projects.map(n=>'<option value="'+jsEsc(n)+'">').join(''); }).catch(()=>{});
 }
-function fmBatchCancel(){
+async function fmBatchCancel(){
   const b=fm.batch; if(b&&b.saving) return;
-  if(b&&b.floors.length&&!confirm('Discard these floors?')) return;
+  if(b&&b.floors.length&&!(await jcConfirm({title:'Discard these floors?',body:'What you’ve done on them so far won’t be saved.',yes:'Discard',no:'Keep editing',danger:true}))) return;
   fm.batch=null; fmLoadList();
 }
 function fmMkCanvas(src,w,h,max){
@@ -4844,8 +4844,8 @@ function fmPopSave(i){
 }
 function fmPopDelete(i){ fm.map.pins.splice(i,1); fm.lmap.closePopup(); fmMarkDirty(); fmDrawPins(); fmRenderSide(); }
 function fmMarkDirty(){ if(!fm.dirty){ fm.dirty=true; fmRenderToolbar(); } }
-function fmToggleEdit(){
-  if(fm.editing && fm.dirty && !confirm('You have unsaved pin changes. Stop editing without saving them?')) return;
+async function fmToggleEdit(){
+  if(fm.editing && fm.dirty && !(await jcConfirm({title:'Stop editing without saving?',body:'You have pin changes that aren’t saved.',yes:'Discard changes',no:'Keep editing',danger:true}))) return;
   if(fm.editing && fm.dirty){ fmOpenMap(fmIdOf(fm.map.id)); return; } // discard: reload the saved pins
   fm.editing=!fm.editing; fm.placeLabel=null;
   if(fm.editing){ fm.techFilter=''; fm.statusFilter=''; } // editing needs every pin visible
@@ -4859,21 +4859,21 @@ async function fmSavePins(){
     const r=await fmFetch('PUT','/floormaps/'+encodeURIComponent(fmIdOf(fm.map.id)), {pins:fm.map.pins});
     fm.map=r.map; fm.dirty=false; fm.maps=null; fmPatchSavedPins(r.map);
     fmRenderToolbar(); fmDrawPins(); fmRenderSide();
-  }catch(e){ alert('Save failed: '+(e.message||e)); }
+  }catch(e){ jcNotify('Save failed: '+(e.message||e),{kind:'error'}); }
 }
 function fmDeleteMap(){ return fmDeleteMapById(fmIdOf(fm.map.id), fm.map.name, true); }
 // Shared by the map toolbar and the list's 🗑 buttons. Returns true if deleted.
 async function fmDeleteMapById(id, name, fromMap){
-  if(!confirm('Delete "'+name+'"? This removes the map and its floor plan image from the Smartsheet. The sheet\'s rows and photos are not touched.')) return false;
+  if(!(await jcConfirm({title:'Delete “'+name+'”?',body:'This removes the map and its floor plan image from the Smartsheet. The sheet’s rows and photos are not touched.',yes:'Delete',no:'Keep it',danger:true}))) return false;
   try{
     await fmFetch('DELETE','/floormaps/'+encodeURIComponent(id));
     fmCacheDelMap(id); // the deleted map's saved copy goes with it
     if(fromMap){ fm.dirty=false; fm.editing=false; fm.map=null; }
     fmLoadList(); return true;
-  }catch(e){ alert('Delete failed: '+(e.message||e)); return false; }
+  }catch(e){ jcNotify('Delete failed: '+(e.message||e),{kind:'error'}); return false; }
 }
-function fmBackToList(){
-  if(fm.dirty && !confirm('You have unsaved pin changes. Leave without saving them?')) return;
+async function fmBackToList(){
+  if(fm.dirty && !(await jcConfirm({title:'Leave without saving?',body:'You have pin changes that aren’t saved.',yes:'Leave',no:'Stay',danger:true}))) return;
   fm.dirty=false; fm.editing=false; fm.map=null; fm.mode='list'; fm.openToken=null; // cancels any refresh still in flight
   if(fm.maps===null) fmLoadList(); else fmPaint();
 }
@@ -5245,14 +5245,15 @@ async function fmCreateShare(){
 function fmCopyShare(token, btn){
   const url=fmShareUrl(token);
   const ok=()=>{ if(btn){ btn.textContent='✓ Copied'; setTimeout(()=>{ btn.textContent='Copy link'; },2500); } };
-  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok,()=>window.prompt('Copy this link:',url));
-  else window.prompt('Copy this link:',url);
+  const byHand=()=>jcPrompt({title:'Copy this link',body:'Your browser didn’t let the app copy it for you.',label:'Share link',value:url,copy:true});
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok,byHand);
+  else byHand();
 }
 async function fmRevokeShare(token){
   const s=(fm.shareData.shares||[]).find(x=>x.token===token);
-  if(!confirm('Turn off the link for "'+(s?s.label:'')+'"? Anyone using it will lose access right away.')) return;
+  if(!(await jcConfirm({title:'Turn off the link'+(s&&s.label?' for “'+s.label+'”':'')+'?',body:'Anyone using it will lose access right away.',yes:'Turn off link',no:'Keep it on',danger:true}))) return;
   try{ await fmFetch('DELETE','/floormaps/'+encodeURIComponent(fmIdOf(fm.map.id))+'/shares/'+encodeURIComponent(token)); await fmLoadShareData(); fmRenderShares(); }
-  catch(e){ alert('Could not turn off the link: '+(e.message||e)); }
+  catch(e){ jcNotify('Couldn’t turn off the link: '+(e.message||e),{kind:'error'}); }
 }
 
 // A desk's popup. Techs complete the desk right here: status ticks, notes and
@@ -5802,7 +5803,7 @@ async function jsSaveAllInWorkspace(){
   jsSaveAll=null; await jsRefreshSaved(); jsUpdateSaved(); jsRenderBanner();
 }
 async function jsClearSaved(){
-  if(!confirm('Remove all saved job sheets from this device? They\'ll need a signal to open again.')) return;
+  if(!(await jcConfirm({title:'Remove saved job sheets?',body:'They’re removed from this device only, and will need a signal to open again.',yes:'Remove',no:'Keep them'}))) return;
   await jsCacheClearAll(); jsSaveMsg='Saved sheets removed from this device.'; jsUpdateSaved(); jsRenderBanner();
 }
 
@@ -6366,7 +6367,7 @@ function updateDefaultBar(){
 async function saveMyDefault(){
   if(!currentTech) return;
   const snap=takeSnap();
-  if(!confirm("Use this week's unavailable times as your default week? It will fill in every current or future week you haven't saved yet.")) return;
+  if(!(await jcConfirm({title:'Use this week as your default?',body:'Your unavailable times from this week will fill in every current or future week you haven’t saved yet.',yes:'Use as default',no:'Cancel'}))) return;
   try{
     await defaultCall(snap.name,'PUT',{slots:snap.slots.map(s=>[...s])});
     if(currentTech===snap.name) techDefault=snap.slots;
@@ -6384,7 +6385,7 @@ function applyMyDefault(){
 }
 async function removeMyDefault(){
   if(!currentTech||!techDefault) return;
-  if(!confirm("Remove your default week? Weeks you haven't saved will show as having nothing submitted again.")) return;
+  if(!(await jcConfirm({title:'Remove your default week?',body:'Weeks you haven’t saved will show as having nothing submitted again.',yes:'Remove',no:'Keep it'}))) return;
   const name=currentTech, wasFromDefault=isFromDefault(name);
   try{
     await defaultCall(name,'DELETE');
@@ -7610,7 +7611,7 @@ function buildIndividual(techData){
 }
 
 async function confirmClear(){
-  if(confirm('Clear all submissions for week of '+getSelectedWeek().label+'?\n\nPeople who have a default week set will still show from it (a default is removed by the person, not here).')){await deleteAll();renderManager();}
+  if(await jcConfirm({title:'Clear all submissions for the week of '+getSelectedWeek().label+'?',body:'People who have a default week set will still show from it (a default is removed by the person, not here).',yes:'Clear all',no:'Cancel',danger:true})){await deleteAll();renderManager();}
 }
 
 // ── One style for pop-ups ────────────────────────────────────────────────────
@@ -10572,19 +10573,19 @@ function tmCxKey(e){ if(e.key==='Escape'&&document.getElementById('tm-cx')) tmCx
 function tmCxClose(){ var el=document.getElementById('tm-cx'); if(el) el.remove(); document.removeEventListener('keydown',tmCxKey); tmCx=null; }
 
 async function tmCxSavePreset(){
-  var name=(prompt('Name this version (for example “Client copy”). It saves only the sections, columns and hide-notes setting:')||'').trim();
+  var name=((await jcPrompt({title:'Name this version',body:'For example “Client copy”. It saves only the sections, columns and hide-notes setting.',label:'Version name',yes:'Save version'}))||'').trim();
   if(!name) return;
   var other=tmCx.kind==='walk'?'completion':'walk';
   var p={id:'p'+Date.now().toString(36),name:name,columns:Array.from(tmCx.cols),hideNotes:tmCx.hideNotes,sections:{}};
   p.sections[tmCx.kind]=Array.from(tmCx.sec); p.sections[other]=tmAllSections(other);
   try{ await tmPresetsSave((tmPresets||[]).concat([p])); tmCx.preset=p.id; tmCxPaint(); }
-  catch(e){ alert('Couldn’t save the version: '+e.message); }
+  catch(e){ jcNotify('Couldn’t save the version: '+e.message,{kind:'error'}); }
 }
 async function tmCxDeletePreset(){
   var cur=(tmPresets||[]).find(function(p){ return p.id===tmCx.preset; }); if(!cur) return;
-  if(!confirm('Delete the version “'+cur.name+'” for everyone on the planning team?')) return;
+  if(!(await jcConfirm({title:'Delete the version “'+cur.name+'”?',body:'It’s removed for everyone on the planning team.',yes:'Delete',no:'Keep it',danger:true}))) return;
   try{ await tmPresetsSave(tmPresets.filter(function(p){ return p.id!==cur.id; })); tmCxApplyPreset('all'); tmCxPaint(); }
-  catch(e){ alert('Couldn’t delete the version: '+e.message); }
+  catch(e){ jcNotify('Couldn’t delete the version: '+e.message,{kind:'error'}); }
 }
 
 async function tmCxCreate(btn){
@@ -10611,9 +10612,9 @@ async function tmCxCreate(btn){
     var bytes=cx.kind==='walk'? window.TMReport.walkSummary(sheet,new Date(),opts) : window.TMReport.completionReport(sheet,new Date(),opts);
     var p=tmPresetList().find(function(x){ return x.id===cx.preset; });
     tmSave(bytes,(cx.kind==='walk'?'Walk Summary':'Completion Report')+(p&&p.id!=='all'?' ('+p.name.replace(/\s*\(.*\)$/,'')+')':''));
-    if(missed) alert(missed+' photo'+(missed===1?'':'s')+' couldn’t be loaded and show as “No photo” in the PDF.');
+    if(missed) jcNotify(missed+' photo'+(missed===1?'':'s')+' couldn’t be loaded and show as “No photo” in the PDF.',{kind:'info',ms:10000});
     tmCxClose();
-  }catch(e){ console.error('tmobile report failed',e); alert('Couldn’t build the report: '+e.message); cx.busy=false; btn.disabled=false; btn.textContent=label; }
+  }catch(e){ console.error('tmobile report failed',e); jcNotify('Couldn’t build the report: '+e.message,{kind:'error'}); cx.busy=false; btn.disabled=false; btn.textContent=label; }
 }
 function tmSave(bytes,label){
   var now=new Date();
@@ -10749,9 +10750,9 @@ async function ppSave(root){
 
 async function ppDelete(){
   if(!ppCurrent||!ppCurrent.id) return;
-  if(!confirm('Delete “'+(ppCurrent.project||'this plan')+'”? This can’t be undone.')) return;
+  if(!(await jcConfirm({title:'Delete “'+(ppCurrent.project||'this plan')+'”?',body:'This can’t be undone.',yes:'Delete plan',no:'Keep it',danger:true}))) return;
   try{ await ppFetch('/'+encodeURIComponent(ppCurrent.id),{method:'DELETE'}); renderPlanning(); }
-  catch(e){ console.error('delete plan failed',e); alert('Couldn’t delete: '+String(e.message||e).slice(0,140)); }
+  catch(e){ console.error('delete plan failed',e); jcNotify('Couldn’t delete: '+String(e.message||e).slice(0,140),{kind:'error'}); }
 }
 
 // Company directory (JCIT staff) for the Forward-plan recipient picker,
@@ -10955,9 +10956,9 @@ function ppRenderAttNote(root){ root=root||ppEl(); var n=root&&root.querySelecto
 async function ppAttPicked(input){
   var files=Array.prototype.slice.call(input.files||[]); input.value='';
   if(!files.length) return;
-  if(files.length>10){ alert('Pick up to 10 files at a time.'); return; }
+  if(files.length>10){ jcNotify('Pick up to 10 files at a time.',{kind:'info'}); return; }
   var big=files.filter(function(f){ return f.size>25*1024*1024; });
-  if(big.length){ alert('“'+big[0].name+'” is too large (max 25 MB).'); return; }
+  if(big.length){ jcNotify('“'+big[0].name+'” is too large (max 25 MB).',{kind:'info'}); return; }
   ppAttUploading+=files.length; ppRenderAttNote();
   try{
     var token=await getApiToken(), fd=new FormData();
@@ -10965,7 +10966,7 @@ async function ppAttPicked(input){
     var res=await fetch('/api/plan-files',{method:'POST',headers:{'X-Jetcity-Authorization':'Bearer '+token},body:fd});
     if(!res.ok){ var m='HTTP '+res.status; try{ var j=await res.json(); if(j&&j.error) m=j.error; }catch(_){ } throw new Error(m); }
     ((await res.json()).files||[]).forEach(function(a){ ppEditingAtts.push(a); });
-  }catch(e){ alert('Couldn’t attach: '+String(e.message||e).slice(0,160)); }
+  }catch(e){ jcNotify('Couldn’t attach: '+String(e.message||e).slice(0,160),{kind:'error'}); }
   finally{ ppAttUploading=Math.max(0,ppAttUploading-files.length); ppRenderAttNote(); }
 }
 function ppMapLinksHtml(p){
@@ -11125,7 +11126,7 @@ async function openJobFloorMap(project,planMaps){
   project=String(project||'').trim();
   let maps=[], fromPlan=false;
   try{ if(project) maps=(await fmFetch('GET','/floormaps?project='+encodeURIComponent(project))).maps||[]; }
-  catch(e){ alert('Could not look up floor plans: '+(e.message||e)); return; }
+  catch(e){ jcNotify('Couldn’t look up floor plans: '+(e.message||e),{kind:'error'}); return; }
   if(!maps.length&&Array.isArray(planMaps)&&planMaps.length){ maps=planMaps.slice(); fromPlan=true; }
   if(maps.length===1){ fmGoToMap(maps[0].id); return; }
   maps.sort((a,b)=>String(a.floorLabel||a.name).localeCompare(String(b.floorLabel||b.name),undefined,{numeric:true}));
@@ -12395,7 +12396,7 @@ function fbmPaint(){
   root.innerHTML='<div style="max-width:780px">'+h+'</div>';
   if(key){ const el=root.querySelector('[data-fk="'+key+'"]'); if(el&&!el.disabled){ el.focus({preventScroll:true}); if(el.id==='fbm-note'){ const c=Math.min(fbm.caret==null?el.value.length:fbm.caret,el.value.length); try{ el.setSelectionRange(c,c); }catch(_){} } } }
 }
-function fbmAct(b){
+async function fbmAct(b){
   const a=b.getAttribute('data-a'), id=b.getAttribute('data-id');
   if(a==='filter'){ fbm.filter=b.getAttribute('data-f'); fbm.confirmDel=null; fbmPaint(); }
   else if(a==='reload') fbmLoad(true);
@@ -12413,17 +12414,17 @@ function fbmAct(b){
     fbApi('DELETE','/'+encodeURIComponent(id)).then(function(){ finish(true); })
       .catch(function(err){
         if(err.status===404){ finish(true); return; } // already gone: drop it from the list
-        finish(false); alert('Couldn’t delete: '+String(err.message||err).slice(0,140));
+        finish(false); jcNotify('Couldn’t delete: '+String(err.message||err).slice(0,140),{kind:'error'});
       });
   }
   else if(a==='status'){
     const to=b.getAttribute('data-to');
-    if(to==='done'){ if(fbm.doneFor&&fbm.doneFor!==id&&fbm.note.trim()&&!confirm('Discard the note you started for the other item?')) return; if(fbm.doneFor!==id){ fbm.note=''; fbm.notify=true; fbm.caret=0; } fbm.doneFor=id; fbm.confirmDel=null; fbm.focusKey='note:'+id; fbmPaint(); return; } // ask for the optional note first
+    if(to==='done'){ if(fbm.doneFor&&fbm.doneFor!==id&&fbm.note.trim()&&!(await jcConfirm({title:'Discard your note?',body:'You started a note for another item.',yes:'Discard note',no:'Keep it'}))) return; if(fbm.doneFor!==id){ fbm.note=''; fbm.notify=true; fbm.caret=0; } fbm.doneFor=id; fbm.confirmDel=null; fbm.focusKey='note:'+id; fbmPaint(); return; } // ask for the optional note first
     b.disabled=true;
     fbApi('PUT','/'+encodeURIComponent(id),{status:to}).then(function(){
       const it=(fbm.items||[]).find(function(x){ return x.id===id; }); if(it) it.status=to; fbm.mut++;
       fbm.focusKey='chip:'+fbm.filter; fbmPaint(); fbRefreshCount();
-    }).catch(function(err){ b.disabled=false; alert('Couldn’t update: '+String(err.message||err).slice(0,140)); });
+    }).catch(function(err){ b.disabled=false; jcNotify('Couldn’t update: '+String(err.message||err).slice(0,140),{kind:'error'}); });
   }
   else if(a==='done-no'){ if(fbm.saving) return; fbm.doneFor=null; fbm.focusKey='st:'+id; fbmPaint(); }
   else if(a==='done-go'){
@@ -12434,12 +12435,12 @@ function fbmAct(b){
       if(it&&d&&d.item){ it.status=d.item.status; it.doneNote=d.item.doneNote; it.notified=d.item.notified; } else if(it) it.status='done';
       fbm.mut++; fbm.saving=null; fbm.doneFor=null; fbm.note='';
       fbm.focusKey='chip:'+fbm.filter; fbmPaint(); fbRefreshCount();
-      if(d&&d.notified==='failed') alert('Marked done, but the email to the sender couldn’t be sent. You may want to tell them yourself.');
-      else if(d&&d.notified==='unsure') alert('Marked done. The email to the sender is taking a while, so it may or may not arrive. Please don’t send it again; check with them if it matters.');
+      if(d&&d.notified==='failed') jcNotify('Marked done, but the email to the sender couldn’t be sent. You may want to tell them yourself.',{kind:'error'});
+      else if(d&&d.notified==='unsure') jcNotify('Marked done. The email to the sender is taking a while, so it may or may not arrive. Please don’t send it again; check with them if it matters.',{kind:'info',ms:12000});
     }).catch(function(err){
       fbm.saving=null; fbmPaint();
-      if(err.status===409){ fbm.doneFor=null; fbmLoad(true); alert(String(err.message||err).slice(0,160)); }
-      else alert('Couldn’t update: '+String(err.message||err).slice(0,140));
+      if(err.status===409){ fbm.doneFor=null; fbmLoad(true); jcNotify(String(err.message||err).slice(0,160),{kind:'info'}); }
+      else jcNotify('Couldn’t update: '+String(err.message||err).slice(0,140),{kind:'error'});
     });
   }
 }
@@ -12722,7 +12723,7 @@ function openTeamContacts(e){
     });
     return out;
   }
-  ov.addEventListener('click',function(ev){
+  ov.addEventListener('click',async function(ev){
     var b=ev.target.closest('[data-tc]');
     if(!b){ if(ev.target===ov) cleanup(); return; }
     var act=b.getAttribute('data-tc');
@@ -12734,27 +12735,27 @@ function openTeamContacts(e){
     else if(act==='delete'){
       var idx=parseInt(b.getAttribute('data-idx'),10);
       var c=state.custom[idx]; if(!c) return;
-      if(!confirm('Delete '+(c.name||'this contact')+' from Team contacts?')) return;
+      if(!(await jcConfirm({title:'Delete '+(c.name||'this contact')+' from Team contacts?',yes:'Delete',no:'Keep',danger:true}))) return;
       var next=state.custom.slice(); next.splice(idx,1);
       var prevC=state.custom;
       state.custom=next; renderView(); // optimistic
       putContacts({contacts:next}).then(function(d){ state.custom=d.contacts||[]; renderView(); })
-        .catch(function(err){ console.error('delete contact failed',err); state.custom=prevC; renderView(); alert('Couldn’t delete: '+String(err.message||err).slice(0,140)); });
+        .catch(function(err){ console.error('delete contact failed',err); state.custom=prevC; renderView(); jcNotify('Couldn’t delete: '+String(err.message||err).slice(0,140),{kind:'error'}); });
     }
     else if(act==='hide'){
       var hkey=b.getAttribute('data-key');
       var sm=null; for(var i=0;i<state.staff.length;i++){ if(state.staff[i].key===hkey){ sm=state.staff[i]; break; } }
-      if(!confirm('Hide '+((sm&&sm.name)||'this contact')+' from Team contacts?\nYou can restore them from “Edit contacts”.')) return;
+      if(!(await jcConfirm({title:'Hide '+((sm&&sm.name)||'this contact')+' from Team contacts?',body:'You can restore them from “Edit contacts”.',yes:'Hide',no:'Keep showing'}))) return;
       var prevS=state.staff.slice(), prevH=state.hiddenStaff.slice();
       state.staff=state.staff.filter(function(x){ return x.key!==hkey; });
       if(sm) state.hiddenStaff=state.hiddenStaff.concat([{name:sm.name,key:hkey}]);
       renderView(); // optimistic
-      putContacts({hide:hkey}).catch(function(err){ console.error('hide contact failed',err); state.staff=prevS; state.hiddenStaff=prevH; renderView(); alert('Couldn’t hide: '+String(err.message||err).slice(0,140)); });
+      putContacts({hide:hkey}).catch(function(err){ console.error('hide contact failed',err); state.staff=prevS; state.hiddenStaff=prevH; renderView(); jcNotify('Couldn’t hide: '+String(err.message||err).slice(0,140),{kind:'error'}); });
     }
     else if(act==='unhide'){
       var ukey=b.getAttribute('data-key'); b.disabled=true; b.textContent='Restoring…';
       putContacts({unhide:ukey}).then(function(){ return reload(); }).then(function(){ renderEdit(); })
-        .catch(function(err){ console.error('unhide contact failed',err); b.disabled=false; b.textContent='↩ Restore'; alert('Couldn’t restore: '+String(err.message||err).slice(0,140)); });
+        .catch(function(err){ console.error('unhide contact failed',err); b.disabled=false; b.textContent='↩ Restore'; jcNotify('Couldn’t restore: '+String(err.message||err).slice(0,140),{kind:'error'}); });
     }
     else if(act==='save'){
       var contacts=collectRows(); var msg=ov.querySelector('[data-tc-msg]');
@@ -12808,12 +12809,12 @@ function authSetStay(on){
 }
 // Signs out of this site and Microsoft on this device, and clears what this phone saved for offline use.
 async function authSignOut(){
-  if(!confirm('Sign out on this device?')) return;
+  if(!(await jcConfirm({title:'Sign out on this device?',yes:'Sign out',no:'Stay signed in'}))) return;
   try{ flushPendingSave(); }catch(_){}
   // changes queued on this phone (job sheet ticks and photos) belong to this person: warn, then drop them so the next person
   // to sign in can't send them under their own name
   let queued=[]; try{ queued=await jsOutboxAll(); }catch(_){}
-  if(queued.length && !confirm('This phone still has '+queued.length+' job sheet change'+(queued.length===1?'':'s')+' that '+(queued.length===1?'has':'have')+' not been sent. Signing out deletes '+(queued.length===1?'it':'them')+'. Sign out anyway?')) return;
+  if(queued.length && !(await jcConfirm({title:queued.length+' job sheet change'+(queued.length===1?' hasn’t':'s haven’t')+' been sent',body:'This phone still has '+(queued.length===1?'it':'them')+' waiting. Signing out deletes '+(queued.length===1?'it':'them')+'.',yes:'Sign out anyway',no:'Stay signed in',danger:true}))) return;
   try{ for(const q of queued) await jsOutboxDelete(q.id); }catch(_){}
   try{ if(typeof pushDisable==='function') await pushDisable(); }catch(_){} // this phone stops getting this person's job alerts
   try{ localStorage.removeItem('jc-pending-saves'); sessionStorage.removeItem('jc-me'); }catch(_){}
