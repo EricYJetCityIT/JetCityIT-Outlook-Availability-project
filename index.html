@@ -314,6 +314,17 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .info-link{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:14px}
 .info-link:hover{background:var(--surface2)}
 .info-link svg{flex:none;color:var(--text3)}
+/* ── Amazon buildings modal ── */
+.ab-q{width:100%;padding:9px 11px;border-radius:8px;border:1.5px solid var(--border2);background:var(--surface);color:var(--text);font-size:14px;font-family:inherit;outline:none}
+.ab-q:focus{border-color:var(--green)}
+.ab-row{display:flex;gap:12px;align-items:flex-start;padding:9px 2px;border-bottom:1px solid var(--border)}
+.ab-num{flex:none;min-width:62px;font-size:13px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.ab-info{flex:1;min-width:0}
+.ab-name{font-size:14px;color:var(--text);font-weight:500}
+.ab-addr{display:block;font-size:12.5px;color:var(--green-dark);text-decoration:none;margin-top:1px}
+a.ab-addr:hover{text-decoration:underline}
+.ab-noaddr{color:var(--text3)}
+.ab-upd{font-size:12px;color:var(--text3)}
 /* ── Team contacts modal ── */
 .tc-sec-h{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text3);margin:16px 0 6px}
 .tc-sec-h:first-child{margin-top:2px}
@@ -1472,6 +1483,10 @@ if('serviceWorker' in navigator){
       <a class="info-link" href="#" onclick="openTeamContacts(event); return false;">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.5" cy="8" r="3" stroke="currentColor" stroke-width="1.7"/><path d="M21 19v-1a4 4 0 00-3-3.85M16.5 5.15A3 3 0 0117 11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>Team contacts<span class="il-sub">Crew phone numbers</span></span>
+      </a>
+      <a class="info-link" href="#" onclick="openAmazonBuildings(event); return false;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 20V6.5L11 4v16M11 20V9l9 3v8M2.5 20h19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 9h1M7 12.5h1M7 16h1M14.5 14.5h1M14.5 17.5h1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>Amazon buildings<span class="il-sub">Building numbers and addresses</span></span>
       </a>
       <a class="info-link" href="#" onclick="document.getElementById('info-menu').classList.remove('open'); openHelp(event); return false;">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M9.6 9.6a2.4 2.4 0 114 1.8c-.8.6-1.6 1.1-1.6 2.2M12 16.9v.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -12376,6 +12391,50 @@ function accAct(b){
   if(a==='rm'){ acc.confirm=g+'|'+u; acc.confirmAt=Date.now(); acc.focusKey='no:'+g+'|'+u; accPaint(); }
   else if(a==='rm-no'){ acc.confirm=null; acc.focusKey='rm:'+g+'|'+u; accPaint(); }
   else if(a==='rm-yes'){ if(Date.now()-acc.confirmAt<500) return; acc.confirm=null; accChange(g,[],[u]); }
+}
+
+// Company info > Amazon buildings: building number, name and address. The list itself lives only in Azure (Cosmos,
+// /api/amazon-buildings) — none of it is in this public code. Searchable; an address opens Google Maps.
+function openAmazonBuildings(e){
+  if(e) e.stopPropagation();
+  var im=document.getElementById('info-menu'); if(im) im.classList.remove('open');
+  var ov=document.createElement('div'); ov.className='dp-overlay';
+  ov.innerHTML='<div class="dp-modal" style="max-width:520px;width:94vw">'
+    +'<div class="dp-modal-hd"><span class="dp-modal-title">Amazon buildings</span><button class="dp-close" data-ab="close">✕</button></div>'
+    +'<div class="dp-modal-bd"><input type="search" class="ab-q" placeholder="Search by number, name or street" autocomplete="off" aria-label="Search Amazon buildings">'
+    +'<div data-ab-list style="min-height:80px;color:var(--text3);font-size:13px;margin-top:8px">Loading…</div></div>'
+    +'<div class="dp-modal-ft"><span class="ab-upd" data-ab-upd></span><button class="btn btn-sm" data-ab="close">Close</button></div></div>';
+  document.body.appendChild(ov);
+  var onKey=function(ev){ if(ev.key==='Escape') cleanup(); };
+  function cleanup(){ ov.remove(); document.removeEventListener('keydown',onKey); }
+  document.addEventListener('keydown',onKey);
+  ov.addEventListener('click',function(ev){ if(ev.target===ov||ev.target.closest('[data-ab="close"]')) cleanup(); });
+  var list=ov.querySelector('[data-ab-list]'), q=ov.querySelector('.ab-q'), all=null;
+  // SEA18 < SEA20 < SEA101 (by the number, not the text); anything without a number goes last.
+  function num(b){ var m=/(\d+)/.exec(b.bldg||''); return m?parseInt(m[1],10):1e9; }
+  function paint(){
+    if(!all) return;
+    var t=q.value.trim().toLowerCase();
+    // Spaces don't matter in the number: "sea120" finds "SEA 120".
+    var rows=all.filter(function(b){ var h=(b.bldg+' '+b.name+' '+b.address).toLowerCase(); return !t||h.indexOf(t)>=0||String(b.bldg).toLowerCase().replace(/\s+/g,'').indexOf(t.replace(/\s+/g,''))>=0; });
+    if(!all.length){ list.innerHTML='<div style="padding:8px 0">No buildings on file yet.</div>'; return; }
+    if(!rows.length){ list.innerHTML='<div style="padding:8px 0">No building matches “'+esc(q.value.trim())+'”.</div>'; return; }
+    list.innerHTML=rows.map(function(b){
+      var addr=b.address||'';
+      // Only a real street address gets a map link ("undisclosed", or a bare city name, doesn't).
+      var mappable=/\d/.test(addr)&&!/undisclosed/i.test(addr);
+      return '<div class="ab-row"><div class="ab-num">'+esc(b.bldg||'')+'</div><div class="ab-info"><div class="ab-name">'+esc(b.name||'—')+'</div>'
+        +(addr?(mappable?'<a class="ab-addr" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(addr)+'" target="_blank" rel="noopener noreferrer">'+esc(addr)+'</a>':'<div class="ab-addr ab-noaddr">'+esc(addr)+'</div>'):'<div class="ab-addr ab-noaddr">No address on file</div>')
+        +'</div></div>';
+    }).join('');
+  }
+  q.addEventListener('input',paint);
+  fmFetch('GET','/amazon-buildings').then(function(d){
+    all=(d.buildings||[]).slice().sort(function(a,b){ return num(a)-num(b)||String(a.bldg).localeCompare(String(b.bldg)); });
+    var upd=ov.querySelector('[data-ab-upd]');
+    if(upd&&d.updatedAt) upd.textContent=all.length+' buildings · list updated '+new Date(d.updatedAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+    paint(); if(window.matchMedia&&!window.matchMedia('(pointer:coarse)').matches) q.focus();
+  }).catch(function(err){ list.innerHTML='<div class="tt-warn">'+esc((err&&err.message)||'Could not load the building list')+'</div>'; });
 }
 
 function openTeamContacts(e){
