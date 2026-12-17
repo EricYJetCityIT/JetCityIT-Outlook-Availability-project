@@ -1314,6 +1314,14 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 .dp-assign-name{flex:1;font-size:13px;cursor:pointer;color:var(--text)}
 .dp-booked-flag{font-size:11px;font-weight:500;color:#B45309;margin-top:2px}
 :root[data-theme="dark"] .dp-booked-flag{color:#FBBF24}
+/* Schedule load problems: card when nothing loaded, amber bar when showing older data */
+.dp-load-err{max-width:420px;margin:32px auto;padding:22px 20px;text-align:center;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.dp-load-err-ic{font-size:28px;margin-bottom:6px}
+.dp-load-err-t{font-size:15px;font-weight:600;color:var(--text);margin-bottom:6px}
+.dp-load-err-d{font-size:13px;color:var(--text2);line-height:1.5;margin-bottom:14px}
+.dp-stale{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;margin-bottom:12px;border-radius:10px;font-size:12.5px;font-weight:500;color:#92400E;background:#FEF3C7;border:1px solid #FCD34D}
+:root[data-theme="dark"] .dp-stale{color:#FDE68A;background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.4)}
+.dp-upd{font-size:11.5px;color:var(--text3);margin-top:10px}
 /* New/Edit job form: inline validation, same-day duplicate warning, crew picker */
 .dp-modal input.dpf-invalid,.dp-modal select.dpf-invalid{border-color:var(--red)}
 .dpf-err{font-size:12px;color:var(--red);margin-top:4px}
@@ -2060,25 +2068,39 @@ function availSlugKey(n){return n.trim().toLowerCase()}
 // On failure (e.g. called before MSAL sign-in finishes at page load), leaves
 // availCache untouched so the next call for the same weekKey retries instead
 // of permanently caching an empty result.
-function ensureAvailabilityLoaded(weekKey){
-  if(availCache.weekKey===weekKey) return Promise.resolve();
+// opts.force: re-read even if this week is cached (background refresh). opts.silent: never send the person to
+// sign in (background refresh has no tap behind it). A forced re-read only replaces the cache if that week is
+// still the one cached when it lands, and a failure keeps what was there.
+function ensureAvailabilityLoaded(weekKey,opts){
+  const force=!!(opts&&opts.force), silent=!!(opts&&opts.silent);
+  if(!force&&availCache.weekKey===weekKey) return Promise.resolve();
   if(availLoading&&availLoading.weekKey===weekKey) return availLoading.promise;
   const promise=(async()=>{
     try{
-      const token=await getApiToken();
+      const token=silent?await getApiTokenSilent():await getApiToken();
       const res=await fetch('/api/availability/'+encodeURIComponent(weekKey),{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
       if(res.ok){
         const data=await res.json();
-        const next={weekKey,names:data.names||[],slotsByName:{},notesByName:{},fromDefault:{}};
+        const next={weekKey,names:data.names||[],slotsByName:{},notesByName:{},fromDefault:{},at:Date.now()};
         // notes only arrive for the signed-in person and for editors (the server strips everyone else's)
         (data.entries||[]).forEach(e=>{next.slotsByName[availSlugKey(e.name)]=e.slots; if(e.notes) next.notesByName[availSlugKey(e.name)]=e.notes; if(e.fromDefault) next.fromDefault[availSlugKey(e.name)]=true});
-        availCache=next;
+        if(!force||availCache.weekKey===weekKey) availCache=next;
       }
     }catch(e){console.error('Failed to load availability:',e)}
-    availLoading=null;
+    if(availLoading&&availLoading.promise===promise) availLoading=null;
   })();
   availLoading={weekKey,promise};
   return promise;
+}
+// Background refresh for the week on screen (see the schedule auto-refresh in JCITDispatch): re-reads it when
+// it's older than maxAgeMs. Returns true when what people submitted changed.
+async function refreshAvailabilityIfStale(weekKey,maxAgeMs){
+  if(availCache.weekKey!==weekKey||availLoading) return false; // not loaded yet, or already loading
+  if(availCache.at&&Date.now()-availCache.at<maxAgeMs) return false;
+  const sig=c=>JSON.stringify([c.names,c.slotsByName,c.notesByName,c.fromDefault]);
+  const before=sig(availCache);
+  await ensureAvailabilityLoaded(weekKey,{force:true,silent:true});
+  return availCache.weekKey===weekKey&&sig(availCache)!==before;
 }
 
 // True when this person has no saved week here and their standing default week is standing in for it.
@@ -7333,6 +7355,13 @@ const JCITDispatch=(function(){
   let dragName=null;
   let dispatchLoaded=false;
   let dispatchLoadPromise=null;
+  // Freshness + failure tracking for the schedule (see applyDispatch, the
+  // background refresh further down, and scheduleNoticeHtml):
+  let dispatchLoadedAt=0;      // when the last successful load finished (ms)
+  let dispatchLoadError=null;  // {kind,detail,at} from the last failed load; null after a success
+  let dispatchSig='';          // fingerprint of the last data, so a refresh that changed nothing doesn't redraw
+  let pendingDispatchData=null;// a background refresh that came back while a popup was open (applied on close)
+  let refreshWhenClosed=false; // a refresh came due while a popup was open
   // Live Client dropdown options, delivered with the dispatch data from the
   // Smartsheet sync — so the Add/Edit "Client" field always reflects the sheet's
   // current picklist without a hardcoded copy. Falls back to JCIT_CLIENTS.
@@ -7347,43 +7376,134 @@ const JCITDispatch=(function(){
   // On failure (e.g. called before MSAL sign-in finishes at page load), leaves
   // dispatchLoaded false so the next call retries instead of permanently
   // treating a failed fetch as "backend is empty".
+  // One place that turns an /api/dispatch response into state. Returns true
+  // when the jobs/crew actually changed since the last load (so a background
+  // refresh that found nothing new doesn't redraw and jump the scroll).
+  function applyDispatch(data){
+    state.workers=data.workers||[];
+    state.jobs=data.jobs||[];
+    syncMeta={updatedAt:data.updatedAt||null,source:data.source||null};
+    if(Array.isArray(data.clientOptions)) syncClientOptions=data.clientOptions;
+    inactiveNames=Array.isArray(data.inactiveNames)?data.inactiveNames:[]; inactiveVersion=data.inactiveVersion||''; inactiveError=!!data.inactiveError;
+    dispatchLoaded=true; dispatchLoadedAt=Date.now(); dispatchLoadError=null;
+    const sig=JSON.stringify([data.jobs||[],data.workers||[],data.inactiveNames||[]]);
+    const changed=sig!==dispatchSig; dispatchSig=sig;
+    return changed;
+  }
+  // Sorts a failed load into what the person can do about it.
+  function describeLoadError(e){
+    const m=String((e&&e.message)||e||'');
+    let kind='server';
+    if((e&&e.offline)||navigator.onLine===false||/Offline|Failed to fetch|NetworkError|Load failed|network/i.test(m)) kind='offline';
+    else if(/Not signed in|interaction_required|login_required|consent_required|InteractionRequired|token|HTTP 401|HTTP 403/i.test(m)) kind='auth';
+    return {kind,detail:m.slice(0,120),at:Date.now()};
+  }
+  // silent: background refresh — never sends the person off to sign in.
+  async function fetchDispatchData(silent){
+    const token=silent?await getApiTokenSilent():await getApiToken();
+    const res=await fetch('/api/dispatch',{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    return res.json();
+  }
+  function noteLoadFailure(e){
+    dispatchLoadError=describeLoadError(e);
+    console.error('Failed to load dispatch data:',e);
+    if(dispatchLoadError.kind==='server'){ try{ clog('error','Schedule load failed: '+dispatchLoadError.detail); }catch(_){} }
+  }
+  // First load of the session (every view awaits this before drawing). A
+  // failure is remembered in dispatchLoadError so the view shows an error card
+  // instead of an empty week; the next call tries again.
   function ensureLoaded(){
     if(dispatchLoaded) return Promise.resolve();
     if(dispatchLoadPromise) return dispatchLoadPromise;
     dispatchLoadPromise=(async()=>{
       try{
-        const token=await getApiToken();
-        const res=await fetch('/api/dispatch',{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
-        if(res.ok){
-          const data=await res.json();
-          state.workers=data.workers||[];
-          state.jobs=data.jobs||[];
-          syncMeta={updatedAt:data.updatedAt||null,source:data.source||null};
-          if(Array.isArray(data.clientOptions)) syncClientOptions=data.clientOptions;
-          inactiveNames=Array.isArray(data.inactiveNames)?data.inactiveNames:[]; inactiveVersion=data.inactiveVersion||''; inactiveError=!!data.inactiveError;
-          dispatchLoaded=true;
-          loadJobLinks();
-        }
-      }catch(e){console.error('Failed to load dispatch data:',e)}
+        applyDispatch(await fetchDispatchData(false));
+        loadJobLinks();
+      }catch(e){ noteLoadFailure(e); }
       dispatchLoadPromise=null;
     })();
     return dispatchLoadPromise;
   }
   // Unconditional re-pull of the shared dispatch state (unlike ensureLoaded,
-  // which fetches once per session). Used by the manual Refresh button so an
-  // open tab picks up sheet edits without a full page reload.
+  // which fetches once). Used after edits and by the manual Refresh button.
+  // Throws on failure (callers report it), and also records it so the
+  // schedule shows the "couldn't refresh" bar.
   async function reloadDispatch(){
-    const token=await getApiToken();
-    const res=await fetch('/api/dispatch',{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
-    if(!res.ok) throw new Error('HTTP '+res.status);
-    const data=await res.json();
-    state.workers=data.workers||[];
-    state.jobs=data.jobs||[];
-    inactiveNames=Array.isArray(data.inactiveNames)?data.inactiveNames:[]; inactiveVersion=data.inactiveVersion||''; inactiveError=!!data.inactiveError;
-    syncMeta={updatedAt:data.updatedAt||null,source:data.source||null};
-    dispatchLoaded=true;
+    let data;
+    try{ data=await fetchDispatchData(false); }
+    catch(e){ noteLoadFailure(e); throw e; }
+    applyDispatch(data); pendingDispatchData=null;
     await loadJobLinks();
   }
+
+  // ── Keeping the schedule current ──────────────────────────────────────────
+  // The server copies Smartsheet every 10 minutes (and right away after an
+  // in-app edit), so re-reading /api/dispatch is a cheap Cosmos read — no
+  // Smartsheet call. While the Crew calendar or Dispatch/Project reports is on
+  // screen it re-reads every 5 minutes, and when the app comes back on screen
+  // if it's over 2 minutes old. Never mid-popup: Assign crew edits the jobs in
+  // memory while you pick, so new data waits until the popup closes.
+  const REFRESH_EVERY_MS=5*60*1000, REFRESH_ON_RETURN_MS=2*60*1000;
+  let bgRefreshBusy=false;
+  function scheduleViewActive(){
+    if(document.hidden) return false;
+    const mgr=document.getElementById('view-manager'), crew=document.getElementById('view-crew');
+    return !!((mgr&&mgr.classList.contains('active')&&(mgrMode==='dispatch'||mgrMode==='reports'))||(crew&&crew.classList.contains('active')));
+  }
+  async function backgroundRefresh(maxAgeMs){
+    if(!scheduleViewActive()||bgRefreshBusy) return;
+    // Never loaded: redrawing the view retries the first load (and redraws its error card).
+    if(!dispatchLoaded){ if(dispatchLoadError) refreshActiveView(); return; }
+    if(!dispatchLoadError&&Date.now()-dispatchLoadedAt<maxAgeMs) return;
+    if(modal){ refreshWhenClosed=true; return; }
+    bgRefreshBusy=true;
+    const hadError=!!dispatchLoadError;
+    let changed=false, data=null;
+    try{ data=await fetchDispatchData(true); }
+    catch(e){ dispatchLoadError=describeLoadError(e); }
+    // Availability for the week on screen can change too (people submitting).
+    let availChanged=false;
+    try{ availChanged=await refreshAvailabilityIfStale(selectedWeekKey,maxAgeMs); }catch(_){}
+    bgRefreshBusy=false;
+    if(data){
+      if(modal){ pendingDispatchData=data; return; } // a popup opened while we were fetching
+      changed=applyDispatch(data);
+      if(changed) loadJobLinks();
+    }
+    // Redraw only when something visible changed (not every minute while offline).
+    if(changed||availChanged||hadError!==!!dispatchLoadError) refreshActiveView();
+  }
+  // Called when a popup closes: apply what arrived meanwhile, or catch up.
+  function afterModalClosed(){
+    if(pendingDispatchData){ const d=pendingDispatchData; pendingDispatchData=null; if(applyDispatch(d)){ loadJobLinks(); refreshActiveView(); } }
+    else if(refreshWhenClosed){ refreshWhenClosed=false; setTimeout(()=>backgroundRefresh(0),0); }
+  }
+  function startAutoRefresh(){
+    setInterval(()=>backgroundRefresh(REFRESH_EVERY_MS),60*1000);
+    const onReturn=()=>{ if(!document.hidden) backgroundRefresh(REFRESH_ON_RETURN_MS); };
+    document.addEventListener('visibilitychange',onReturn);
+    window.addEventListener('pageshow',onReturn); // iOS home-screen app coming back
+    window.addEventListener('focus',onReturn);
+    window.addEventListener('online',()=>backgroundRefresh(0)); // signal's back: retry right away
+  }
+  function fmtClock(ms){ return new Date(ms).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}); }
+  function loadErrorReason(err){
+    if(err.kind==='offline') return 'No connection. It will try again as soon as you’re back online.';
+    if(err.kind==='auth') return 'Your sign-in needs renewing. Tap Try again to sign in.';
+    const code=(err.detail.match(/HTTP (\d{3})/)||[])[1];
+    return 'The server didn’t answer'+(code?' (error '+code+')':'')+'. Try again in a minute.';
+  }
+  // What the schedule views put above (or instead of) the board: an error card
+  // when nothing could be loaded, an amber bar when a refresh failed and the
+  // board is showing older data, else nothing.
+  function scheduleNoticeHtml(){
+    const err=dispatchLoadError; if(!err) return '';
+    if(!dispatchLoaded) return `<div class="dp-load-err" role="alert"><div class="dp-load-err-ic">⚠️</div><div class="dp-load-err-t">Couldn’t load the schedule</div><div class="dp-load-err-d">${esc(loadErrorReason(err))}</div><button class="btn btn-primary btn-sm" data-dpact="load-retry">Try again</button></div>`;
+    return `<div class="dp-stale" role="status"><span>⚠ Showing the schedule as of ${esc(fmtClock(dispatchLoadedAt))} — couldn’t refresh. ${esc(loadErrorReason(err).split('. ')[0])}.</span><button class="btn btn-sm" data-dpact="load-retry">Retry</button></div>`;
+  }
+  // True when a view should show only the error card (nothing has loaded).
+  function scheduleUnavailable(){ return !dispatchLoaded&&!!dispatchLoadError; }
   // Each calendar job's linked Smartsheet (jobId -> {id,name,url}), from
   // /api/job-links. Kept in Azure, not in the crew calendar sheet. Best effort:
   // a failed load just means no "📊" line in the job popup.
@@ -7983,6 +8103,7 @@ const JCITDispatch=(function(){
   // add buttons never appear there. Creating a job writes a new Smartsheet row
   // via /api/dispatch/jobs (editor-gated server-side too).
   function boardHtml(editable,colorMode,canAdd){
+    if(scheduleUnavailable()) return scheduleNoticeHtml(); // an error card, not an empty week
     const dates=weekDates(); const weekIso=dates.map(toISO);
     const rosterStrip=editable?rosterStripHtml(weekIso):'';
     const showAdd=editable||canAdd;
@@ -8008,7 +8129,7 @@ const JCITDispatch=(function(){
       </div>
       <button class="btn btn-primary btn-sm" data-dpact="new" data-date="${newJobDefaultDate}">+ New job</button>
     </div>`:`<div class="dp-toolbar"><div class="dp-sync">${refreshBtn}<span class="dp-sync-text">${syncStatusHtml()}</span></div>${newJobBtn}</div>`;
-    return `${toolbar}${rosterStrip}<div class="dp-board-wrap"><div class="dp-board">${cols}</div></div>`;
+    return `${scheduleNoticeHtml()}${toolbar}${rosterStrip}<div class="dp-board-wrap"><div class="dp-board">${cols}</div></div>`;
   }
 
   function rosterStripHtml(weekIso){
@@ -8088,6 +8209,10 @@ const JCITDispatch=(function(){
     return `<svg width="150" height="150" viewBox="0 0 160 160" role="img" aria-label="${received} of ${total} reports received">${slices}</svg>`;
   }
   function reportsViewHtml(){
+    if(scheduleUnavailable()) return scheduleNoticeHtml();
+    return scheduleNoticeHtml()+reportsViewBodyHtml();
+  }
+  function reportsViewBodyHtml(){
     const dates=weekDates();
     const weekJobs=dates.reduce((acc,d)=>acc.concat(jobsForDate(toISO(d))),[]).filter(j=>!j.cancelled);
     const total=weekJobs.length;
@@ -8254,7 +8379,13 @@ const JCITDispatch=(function(){
       .join('&');
     return 'https://app.smartsheet.com/b/form/6ef33a83770a4907b87c360c5ba89b63'+(q?'?'+q:'');
   }
+  // My schedule: the error card / stale bar first, plus when it was last updated.
   function myScheduleHtml(name){
+    if(scheduleUnavailable()) return scheduleNoticeHtml();
+    const upd=(dispatchLoaded&&!dispatchLoadError&&syncMeta.updatedAt)?`<div class="dp-upd">Updated ${esc(new Date(syncMeta.updatedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</div>`:'';
+    return scheduleNoticeHtml()+myScheduleBodyHtml(name)+upd;
+  }
+  function myScheduleBodyHtml(name){
     const workers=activeWorkers();
     if(!workers.length) return '<div class="empty"><div class="empty-icon">📅</div><p>No crew members yet.</p></div>';
     { const cur=workerByName(name); if(!cur||!cur.active){ const r=resolveRosterName(name), rw=r&&workerByName(r); name=(rw&&rw.active)?r:workers[0].name; } }
@@ -8642,7 +8773,7 @@ const JCITDispatch=(function(){
   }
   function renderModalRoot(){
     const root=document.getElementById('dp-modal-root'); if(!root) return;
-    if(!modal){ root.innerHTML=''; return; }
+    if(!modal){ root.innerHTML=''; afterModalClosed(); return; }
     if(modal.type==='job'){ root.innerHTML=jobModal(modal.job); renderPendingAtts(); renderDupWarning(); }
     else if(modal.type==='assign') root.innerHTML=assignModal(modal.id);
     else if(modal.type==='roster') root.innerHTML=rosterModal();
@@ -8932,6 +9063,17 @@ const JCITDispatch=(function(){
       })();
       return;
     }
+    if(act==='load-retry'){
+      // "Try again" on the error card / "Retry" on the stale bar. Uses the normal
+      // token path, so an expired sign-in can renew here (there's a tap behind it).
+      el.disabled=true; el.textContent='Trying…';
+      (async()=>{
+        if(dispatchLoaded){ try{ await reloadDispatch(); }catch(_){ /* recorded; the bar stays */ } }
+        else await ensureLoaded();
+        refreshActiveView();
+      })();
+      return;
+    }
     if(act==='refresh'){
       const btn=el.closest('.dp-refresh')||el;
       if(btn.classList.contains('is-spinning')) return; // ignore double-taps
@@ -9087,6 +9229,7 @@ const JCITDispatch=(function(){
   }
 
   function init(){
+    startAutoRefresh();
     document.addEventListener('click',onClick);
     document.addEventListener('change',onChange);
     document.addEventListener('input',onInput);
