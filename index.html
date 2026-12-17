@@ -1329,9 +1329,17 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 .sb-table th,.sb-table td{padding:4px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle}
 .sb-table thead th{background:var(--surface2);font-size:12px;color:var(--text2);position:sticky;top:0}
 .sb-table tbody th{font-weight:500;white-space:nowrap}
-.sb-cell{display:block;width:100%;min-width:110px;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:5px 8px;font:inherit;color:var(--text3);cursor:pointer}
-.sb-cell:hover,.sb-cell:focus-visible{border-color:var(--border)}
-.sb-cell.sb-c-on{border-color:var(--green)}
+.sb-td{min-width:170px}
+.sb-sel{width:100%;padding:5px 8px !important;font-size:13px !important}
+.sb-td.sb-c-ok .sb-sel{border-color:var(--green-mid) !important;color:var(--green-dark)}
+.sb-td.sb-c-soon .sb-sel{border-color:#F0B35A !important;color:#B45309}
+.sb-td.sb-c-bad .sb-sel{border-color:var(--red) !important;color:var(--red)}
+.sb-mini{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text3);margin-top:4px}
+.sb-mini input{flex:1;min-width:0;padding:3px 6px !important;font-size:12px !important}
+.sb-td.sb-c-soon .sb-mini{color:#B45309}
+.sb-td.sb-c-bad .sb-mini{color:var(--red)}
+.sb-note{width:100%;margin-top:4px;padding:3px 6px !important;font-size:12px !important;border-style:dashed !important}
+.sb-note:focus{border-style:solid !important}
 .sb-c-ok{color:var(--green-dark)}
 .sb-c-soon{color:#B45309}
 .sb-c-bad{color:var(--red)}
@@ -7181,23 +7189,45 @@ function badgeTagHtml(bd,picked){
   return why?'<div class="sb-tag">🪪 '+why+'</div>':'';
 }
 
-const sbm={edit:null,types:null,typesConfirm:false,q:'',filter:'all',err:'',saving:false,loading:false,notice:''};
-function sbShow(){ sbm.edit=null; sbm.types=null; sbm.err=''; sbm.notice=''; sbm.loading=true; sbPaint(); ensureSiteBadges(true).then(function(){ sbm.loading=false; if(!siteBadges.data) sbm.err='Could not load site badges. Try again.'; sbPaint(); }); }
+const sbm={busy:{},msg:{},types:null,typesConfirm:false,q:'',filter:'all',err:'',saving:false,loading:false,notice:''};
+function sbShow(){ sbm.msg={}; sbm.types=null; sbm.err=''; sbm.notice=''; sbm.loading=true; sbPaint(); ensureSiteBadges(true).then(function(){ sbm.loading=false; if(!siteBadges.data) sbm.err='Could not load site badges. Try again.'; sbPaint(); }); }
 async function sbPeople(){
   let roster=[]; try{ roster=await JCITDispatch.rosterNames(); }catch(_){}
   const extra=Object.keys((siteBadges.data&&siteBadges.data.people)||{}).filter(function(p){ return roster.indexOf(p)<0; });
   return roster.slice().sort(function(a,b){ return a.localeCompare(b); }).map(function(n){ return {name:n,active:true}; })
     .concat(extra.sort().map(function(n){ return {name:n,active:false}; }));
 }
+// Each cell edits itself: a status dropdown, and for an active badge its expiry date; a note once it has a status.
+// Every change saves straight away (no Save button, no scrolling up to a panel).
 function sbCellHtml(person,t){
   const rec=((siteBadges.data.people||{})[person]||{})[t.id]||null, st=sbStateOf(rec);
   const soon=st==='ok'&&rec.expires&&rec.expires<=sbAddDays(sbToday(),SB_SOON_DAYS);
-  let label='—', cls='sb-cell';
-  if(st==='ok'){ label='🪪 Active'+(rec.expires?'<span class="sb-sub">exp '+esc(sbShortDay(rec.expires))+'</span>':''); cls+=soon?' sb-c-soon':' sb-c-ok'; }
-  else if(st==='expired'){ label='Expired<span class="sb-sub">'+esc(sbShortDay(rec.expires))+'</span>'; cls+=' sb-c-bad'; }
-  else if(st==='requested'){ label='⏳ Requested'+(rec.requestedAt?'<span class="sb-sub">since '+esc(sbShortDay(rec.requestedAt))+'</span>':''); cls+=' sb-c-req'; }
-  const isEd=sbm.edit&&sbm.edit.person===person&&sbm.edit.type===t.id;
-  return '<td><button type="button" class="'+cls+(isEd?' sb-c-on':'')+'" data-sbp="'+esc(person)+'" data-sbt="'+esc(t.id)+'" onclick="sbOpen(this)" title="'+esc((rec&&rec.note)||'Change '+t.name+' badge')+'">'+label+(rec&&rec.note?'<span class="sb-sub">“'+esc(rec.note)+'”</span>':'')+'</button></td>';
+  const key=person+'\u0001'+t.id, busy=!!sbm.busy[key], msg=sbm.msg[key];
+  const cls=st==='ok'?(soon?'sb-c-soon':'sb-c-ok'):st==='expired'?'sb-c-bad':st==='requested'?'sb-c-req':'';
+  const at=' data-sbp="'+esc(person)+'" data-sbt="'+esc(t.id)+'"'+(busy?' disabled':'');
+  const val=rec?rec.status:'none';
+  let h='<td class="sb-td '+cls+'"><select class="sb-sel"'+at+' aria-label="'+esc(person+' · '+t.name+' badge')+'" onchange="sbCellSave(this,\'status\')">'
+    +[['none','—'],['requested','⏳ Requested'],['active','🪪 Active']].map(function(o){ return '<option value="'+o[0]+'"'+(val===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>';
+  if(rec&&rec.status==='active') h+='<label class="sb-mini">'+(st==='expired'?'Expired':'Expires')+'<input type="date" class="sb-date"'+at+' value="'+esc(rec.expires||'')+'" aria-label="'+esc(person+' · '+t.name+' expiry')+'" onchange="sbCellSave(this,\'expires\')"></label>';
+  if(rec&&rec.status==='requested'&&rec.requestedAt) h+='<div class="sb-sub">since '+esc(sbShortDay(rec.requestedAt))+'</div>';
+  if(rec) h+='<input type="text" class="sb-note"'+at+' maxlength="140" placeholder="Add a note" value="'+esc(rec.note||'')+'" aria-label="'+esc(person+' · '+t.name+' note')+'" onchange="sbCellSave(this,\'note\')" onkeydown="if(event.key===\'Enter\')this.blur()">';
+  if(busy) h+='<div class="sb-sub">Saving…</div>'; else if(msg) h+='<div class="sb-sub'+(msg.bad?' sb-c-bad':'')+'">'+esc(msg.text)+'</div>';
+  return h+'</td>';
+}
+async function sbCellSave(el,field){
+  const person=el.getAttribute('data-sbp'), type=el.getAttribute('data-sbt'), key=person+'\u0001'+type;
+  const rec=((siteBadges.data.people||{})[person]||{})[type]||{};
+  const ch={op:'set',person:person,type:type,status:rec.status||'none',expires:rec.expires||'',note:rec.note||''};
+  ch[field]=el.value;
+  sbm.busy[key]=true; delete sbm.msg[key]; sbPaintTable();
+  try{
+    const d=await fmFetch('PUT','/site-badges',ch);
+    siteBadges.data={types:d.types||[],people:d.people||{}}; siteBadges.at=Date.now();
+    sbm.msg[key]={text:'Saved'};
+    setTimeout(function(){ if(sbm.msg[key]&&sbm.msg[key].text==='Saved'){ delete sbm.msg[key]; sbPaintTable(); } },2500);
+  }catch(err){ sbm.msg[key]={text:(err&&err.message)||'Could not save',bad:true}; }
+  delete sbm.busy[key];
+  sbPaintCards(); sbPaintTable();
 }
 function sbMatches(person,types){
   const recs=(siteBadges.data.people||{})[person]||{};
@@ -7215,24 +7245,23 @@ async function sbPaintTable(){
   if(!document.getElementById('sb-table')) return;
   if(!people.length){ box.innerHTML='<div class="tt-empty">No crew yet.</div>'; return; }
   if(!rows.length){ box.innerHTML='<div class="tt-empty">Nobody matches.</div>'; return; }
+  // A redraw (another cell saved) must not throw away a note being typed or move the cursor out of its field.
+  const ae=document.activeElement, inBox=ae&&box.contains(ae)&&ae.getAttribute('data-sbp')!=null;
+  const keep=inBox?{p:ae.getAttribute('data-sbp'),t:ae.getAttribute('data-sbt'),cls:ae.className,v:ae.value,s:ae.selectionStart,e:ae.selectionEnd}:null;
+  const sc=box.querySelector('.sb-scroll'), sl=sc?sc.scrollLeft:0;
   box.innerHTML='<div class="sb-scroll"><table class="sb-table"><thead><tr><th>Person</th>'+types.map(function(t){ return '<th>'+esc(t.name)+'</th>'; }).join('')+'</tr></thead><tbody>'
     +rows.map(function(p){ return '<tr><th scope="row">'+esc(p.name)+(p.active?'':' <span class="sb-sub" style="display:inline">(not on the active crew)</span>')+'</th>'+types.map(function(t){ return sbCellHtml(p.name,t); }).join('')+'</tr>'; }).join('')
     +'</tbody></table></div>';
+  const sc2=box.querySelector('.sb-scroll'); if(sc2) sc2.scrollLeft=sl;
+  if(keep){
+    const el=[...box.querySelectorAll('[data-sbp]')].find(function(x){ return x.getAttribute('data-sbp')===keep.p&&x.getAttribute('data-sbt')===keep.t&&x.className===keep.cls; });
+    if(el){ if(el.tagName==='INPUT'&&el.type==='text'){ el.value=keep.v; try{ el.setSelectionRange(keep.s,keep.e); }catch(_){} } el.focus({preventScroll:true}); }
+  }
 }
 function sbCounts(t){
   const ppl=siteBadges.data.people||{}, soonBy=sbAddDays(sbToday(),SB_SOON_DAYS); let has=0,soon=0,req=0,exp=0;
   Object.keys(ppl).forEach(function(p){ const r=(ppl[p]||{})[t.id]; const st=sbStateOf(r); if(st==='ok'){ has++; if(r.expires&&r.expires<=soonBy) soon++; } else if(st==='requested') req++; else if(st==='expired') exp++; });
   return {has:has,soon:soon,req:req,exp:exp};
-}
-function sbEditorHtml(){
-  const e=sbm.edit; if(!e) return '';
-  const t=siteBadges.data.types.find(function(x){ return x.id===e.type; }); if(!t) return '';
-  return '<div class="sb-panel"><div class="sb-panel-h">'+esc(e.person)+' · '+esc(t.name)+' badge</div>'
-    +'<div class="sb-form"><label>Status<select id="sb-status" onchange="sbm.edit.status=this.value;sbPaint()">'
-    +[['none','No badge'],['requested','Requested'],['active','Active']].map(function(o){ return '<option value="'+o[0]+'"'+(e.status===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select></label>'
-    +(e.status==='active'?'<label>Expires <span class="sb-sub" style="display:inline">(optional)</span><input type="date" id="sb-expires" value="'+esc(e.expires||'')+'" oninput="sbm.edit.expires=this.value"></label>':'')
-    +(e.status!=='none'?'<label style="flex:2 1 220px">Note <span class="sb-sub" style="display:inline">(optional, no badge numbers)</span><input type="text" id="sb-note" maxlength="140" value="'+esc(e.note||'')+'" placeholder="e.g. escort only" oninput="sbm.edit.note=this.value"></label>':'')
-    +'</div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-sm btn-primary" onclick="sbSave()"'+(sbm.saving?' disabled':'')+'>'+(sbm.saving?'Saving…':'Save')+'</button><button class="btn btn-sm" onclick="sbm.edit=null;sbPaint()">Cancel</button></div></div>';
 }
 function sbTypesHtml(){
   if(!sbm.types) return '';
@@ -7243,38 +7272,23 @@ function sbTypesHtml(){
     +(sbm.typesConfirm?'<span style="font-size:12.5px;color:var(--red)">Removing a badge type also removes who holds it. Save anyway?</span><button class="btn btn-sm btn-danger" onclick="sbSaveTypes(true)">Yes, save</button>':'<button class="btn btn-sm btn-primary" onclick="sbSaveTypes(false)"'+(sbm.saving?' disabled':'')+'>'+(sbm.saving?'Saving…':'Save badge types')+'</button>')
     +'<button class="btn btn-sm" onclick="sbm.types=null;sbm.typesConfirm=false;sbPaint()">Cancel</button></div></div>';
 }
+function sbCardsHtml(){ return siteBadges.data.types.map(function(t){ const c=sbCounts(t); return '<div class="sb-card"><div class="sb-card-n">'+esc(t.name)+'</div><div><b>'+c.has+'</b> '+(c.has===1?'has it':'have it')+'</div>'+(c.soon?'<div class="sb-c-soon-t">'+c.soon+' expiring within '+SB_SOON_DAYS+' days</div>':'')+(c.exp?'<div class="sb-c-bad-t">'+c.exp+' expired</div>':'')+(c.req?'<div class="sb-sub" style="display:block">'+c.req+' requested</div>':'')+'</div>'; }).join(''); }
+function sbPaintCards(){ const b=document.getElementById('sb-cards'); if(b&&siteBadges.data) b.innerHTML=sbCardsHtml(); }
 function sbPaint(){
   const root=document.getElementById('sb-root'); if(!root||mgrMode!=='badges') return;
-  let h='<div style="max-width:980px"><div class="co-sub" style="margin-bottom:10px">Which crew hold client site badges. Tap a box to change it. Managers only. On jobs for these clients, Assign crew lists badge holders first and warns when someone without one is picked.</div>';
+  let h='<div style="max-width:980px"><div class="co-sub" style="margin-bottom:10px">Which crew hold client site badges. Change a badge right in the grid; each change saves as you go. Managers only. On jobs for these clients, Assign crew lists badge holders first and warns when someone without one is picked.</div>';
   if(sbm.err) h+='<div class="tt-warn">'+esc(sbm.err)+'</div>';
   if(sbm.notice) h+='<div class="sb-notice" role="status">'+esc(sbm.notice)+'</div>';
   if(!siteBadges.data){ root.innerHTML=h+(sbm.loading?'<div class="tt-empty">Loading…</div>':'<button class="tt-link" onclick="sbShow()">Try again</button>')+'</div>'; return; }
-  h+='<div class="sb-cards">'+siteBadges.data.types.map(function(t){ const c=sbCounts(t); return '<div class="sb-card"><div class="sb-card-n">'+esc(t.name)+'</div><div><b>'+c.has+'</b> '+(c.has===1?'has it':'have it')+'</div>'+(c.soon?'<div class="sb-c-soon-t">'+c.soon+' expiring within '+SB_SOON_DAYS+' days</div>':'')+(c.exp?'<div class="sb-c-bad-t">'+c.exp+' expired</div>':'')+(c.req?'<div class="sb-sub" style="display:block">'+c.req+' requested</div>':'')+'</div>'; }).join('')+'</div>';
+  h+='<div class="sb-cards" id="sb-cards">'+sbCardsHtml()+'</div>';
   h+='<div class="sb-tools"><input type="search" id="sb-q" placeholder="Find a person" value="'+esc(sbm.q)+'" oninput="sbm.q=this.value;sbPaintTable()" autocomplete="off">'
     +'<select onchange="sbm.filter=this.value;sbPaintTable()">'+[['all','Everyone'],['has','Has a badge'],['none','No active badge'],['soon','Expiring or expired'],['requested','Requested']].map(function(o){ return '<option value="'+o[0]+'"'+(sbm.filter===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'
-    +'<button class="tt-link" style="margin-left:auto" onclick="sbm.types=siteBadges.data.types.map(function(t){return {id:t.id,name:t.name,clients:(t.clients||[]).slice()};});sbm.edit=null;sbm.typesConfirm=false;sbPaint()">Badge types…</button></div>';
-  h+=sbEditorHtml()+sbTypesHtml()+'<div id="sb-table"></div></div>';
+    +'<button class="tt-link" style="margin-left:auto" onclick="sbm.types=siteBadges.data.types.map(function(t){return {id:t.id,name:t.name,clients:(t.clients||[]).slice()};});sbm.typesConfirm=false;sbPaint()">Badge types…</button></div>';
+  h+=sbTypesHtml()+'<div id="sb-table"></div></div>';
   const q=document.activeElement&&document.activeElement.id==='sb-q';
   root.innerHTML=h;
   sbPaintTable();
   if(q){ const i=document.getElementById('sb-q'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
-}
-function sbOpen(btn){
-  const person=btn.getAttribute('data-sbp'), type=btn.getAttribute('data-sbt');
-  const rec=((siteBadges.data.people||{})[person]||{})[type]||null;
-  sbm.edit={person:person,type:type,status:rec?rec.status:'none',expires:rec?rec.expires||'':'',note:rec?rec.note||'':''};
-  sbm.types=null; sbm.notice=''; sbm.err=''; sbPaint();
-  const root=document.getElementById('sb-root'); const p=root&&root.querySelector('.sb-panel'); if(p&&p.scrollIntoView) p.scrollIntoView({block:'nearest',behavior:'smooth'});
-}
-async function sbSave(){
-  const e=sbm.edit; if(!e||sbm.saving) return;
-  sbm.saving=true; sbm.err=''; sbPaint();
-  try{
-    const d=await fmFetch('PUT','/site-badges',{op:'set',person:e.person,type:e.type,status:e.status,expires:e.expires,note:e.note});
-    siteBadges.data={types:d.types||[],people:d.people||{}}; siteBadges.at=Date.now();
-    sbm.edit=null; sbm.notice='Saved.';
-  }catch(err){ sbm.err=(err&&err.message)||'Could not save'; }
-  sbm.saving=false; sbPaint();
 }
 async function sbSaveTypes(confirmed){
   if(!sbm.types||sbm.saving) return;
