@@ -7157,12 +7157,15 @@ function ensureSiteBadges(force){
   }).catch(function(){ return false; }).finally(function(){ siteBadges.busy=null; });
   return siteBadges.busy;
 }
-// The badge type a job's client needs: a type matches when one of its client names appears in the job's Client
-// as whole words ("Amazon" matches "Amazon" and "Amazon - Doppler", not "Amazonia").
-function sbTypeForClient(client){
-  const c=' '+String(client||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+' ';
-  if(!siteBadges.data||c.trim()==='') return null;
-  return siteBadges.data.types.find(function(t){ return (t.clients||[]).some(function(x){ const k=String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); return k&&c.indexOf(' '+k+' ')>=0; }); })||null;
+// The badges a job needs. A badge type matches when one of its names ("Covers clients") appears as whole words
+// in the job's Client OR its Project name ("PSE" matches "PSE PB-946 Bothell…"; "Amazon" doesn't match
+// "Amazonia"). The project name counts because many jobs list the mover or GC as the Client (PSE work is
+// often Client "Emerald Blue", T-Mobile work "Hildrup") or have no Client at all.
+function sbJobText(job){ return job&&typeof job==='object'?(job.client||'')+' '+(job.project||''):String(job||''); }
+function sbTypesForJob(job){
+  const c=' '+sbJobText(job).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+' ';
+  if(!siteBadges.data||c.trim()==='') return [];
+  return siteBadges.data.types.filter(function(t){ return (t.clients||[]).some(function(x){ const k=String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); return k&&c.indexOf(' '+k+' ')>=0; }); });
 }
 // One person's badge state for a badge type: ok (active, not expired) / requested / expired / none.
 function sbStateOf(rec){
@@ -7171,22 +7174,28 @@ function sbStateOf(rec){
   if(rec.status==='active') return rec.expires&&rec.expires<sbToday()?'expired':'ok';
   return 'none';
 }
-function badgeFor(name,client){
+// For each badge the job needs: this person's state. null when the job needs none (or not a manager).
+function badgeFor(name,job){
   if(!currentUserIsEditor) return null;
-  const t=sbTypeForClient(client); if(!t) return null;
-  const rec=((siteBadges.data.people||{})[name]||{})[t.id]||null;
-  const st=sbStateOf(rec);
-  return {type:t,rec:rec,state:st,soon:st==='ok'&&!!rec.expires&&rec.expires<=sbAddDays(sbToday(),SB_SOON_DAYS)};
+  const types=sbTypesForJob(job); if(!types.length) return null;
+  return types.map(function(t){
+    const rec=((siteBadges.data.people||{})[name]||{})[t.id]||null, st=sbStateOf(rec);
+    return {type:t,rec:rec,state:st,soon:st==='ok'&&!!rec.expires&&rec.expires<=sbAddDays(sbToday(),SB_SOON_DAYS)};
+  });
 }
-// The tag on a crew row. Someone picked for the job without an active badge gets an amber warning (a warning
+// How many of the job's badges this person is missing (sorts holders of every badge first).
+function badgeMissing(bds){ return bds?bds.filter(function(b){ return b.state!=='ok'; }).length:0; }
+// The tags on a crew row. Someone picked for the job without an active badge gets an amber warning (a warning
 // only: an escort or a day badge can cover it).
-function badgeTagHtml(bd,picked){
-  if(!bd) return '';
-  const n=esc(bd.type.name);
-  if(bd.state==='ok') return '<div class="sb-tag sb-ok'+(bd.soon?' sb-soon':'')+'">🪪 '+n+(bd.soon?' · expires '+esc(sbShortDay(bd.rec.expires)):'')+'</div>';
-  const why=bd.state==='requested'?n+' badge requested, not issued yet':bd.state==='expired'?n+' badge expired '+esc(sbShortDay(bd.rec.expires)):'';
-  if(picked) return '<div class="dp-booked-flag">⚠ No active '+n+' badge'+(why?' ('+why.replace(n+' badge ','')+')':'')+'</div>';
-  return why?'<div class="sb-tag">🪪 '+why+'</div>':'';
+function badgeTagHtml(bds,picked){
+  if(!bds) return '';
+  return bds.map(function(bd){
+    const n=esc(bd.type.name);
+    if(bd.state==='ok') return '<div class="sb-tag sb-ok'+(bd.soon?' sb-soon':'')+'">🪪 '+n+(bd.soon?' · expires '+esc(sbShortDay(bd.rec.expires)):'')+'</div>';
+    const why=bd.state==='requested'?'requested, not issued yet':bd.state==='expired'?'expired '+esc(sbShortDay(bd.rec.expires)):'';
+    if(picked) return '<div class="dp-booked-flag">⚠ No active '+n+' badge'+(why?' ('+why+')':'')+'</div>';
+    return why?'<div class="sb-tag">🪪 '+n+' badge '+why+'</div>':'';
+  }).join('');
 }
 
 const sbm={busy:{},msg:{},types:null,typesConfirm:false,q:'',filter:'all',err:'',saving:false,loading:false,notice:''};
@@ -7265,8 +7274,8 @@ function sbCounts(t){
 }
 function sbTypesHtml(){
   if(!sbm.types) return '';
-  return '<div class="sb-panel"><div class="sb-panel-h">Badge types</div><div class="co-sub" style="margin-bottom:8px">“Covers clients” are the job Client names this badge is needed for, separated by commas. Assign crew checks the badge on jobs for those clients.</div>'
-    +sbm.types.map(function(t,i){ return '<div class="sb-form" style="margin-bottom:6px"><label>Badge<input type="text" maxlength="40" value="'+esc(t.name)+'" oninput="sbm.types['+i+'].name=this.value;sbm.typesConfirm=false"></label><label style="flex:2 1 220px">Covers clients<input type="text" value="'+esc((t.clients||[]).join(', '))+'" oninput="sbm.types['+i+'].clientsText=this.value"></label><button class="btn btn-sm" style="align-self:flex-end" onclick="sbm.types.splice('+i+',1);sbm.typesConfirm=false;sbPaint()" title="Remove this badge type">Remove</button></div>'; }).join('')
+  return '<div class="sb-panel"><div class="sb-panel-h">Badge types</div><div class="co-sub" style="margin-bottom:8px">“Covers” are the names this badge is needed for, separated by commas (e.g. PSE). A job needs the badge when one of them is in its Client or its Project name, so PSE jobs listed under Emerald Blue still count.</div>'
+    +sbm.types.map(function(t,i){ return '<div class="sb-form" style="margin-bottom:6px"><label>Badge<input type="text" maxlength="40" value="'+esc(t.name)+'" oninput="sbm.types['+i+'].name=this.value;sbm.typesConfirm=false"></label><label style="flex:2 1 220px">Covers (client or project names)<input type="text" value="'+esc((t.clients||[]).join(', '))+'" oninput="sbm.types['+i+'].clientsText=this.value"></label><button class="btn btn-sm" style="align-self:flex-end" onclick="sbm.types.splice('+i+',1);sbm.typesConfirm=false;sbPaint()" title="Remove this badge type">Remove</button></div>'; }).join('')
     +'<button class="tt-link" onclick="sbm.types.push({name:\'\',clients:[]});sbPaint()">+ Add a badge type</button>'
     +'<div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">'
     +(sbm.typesConfirm?'<span style="font-size:12.5px;color:var(--red)">Removing a badge type also removes who holds it. Save anyway?</span><button class="btn btn-sm btn-danger" onclick="sbSaveTypes(true)">Yes, save</button>':'<button class="btn btn-sm btn-primary" onclick="sbSaveTypes(false)"'+(sbm.saving?' disabled':'')+'>'+(sbm.saving?'Saving…':'Save badge types')+'</button>')
@@ -8772,7 +8781,7 @@ const JCITDispatch=(function(){
   // crew): availability is for the first day, the ⚠ double-booking flag covers
   // every day. techAct/leadAct are the data-dpact names for the two toggles;
   // idAttr is any extra attribute the toggle handler needs (Assign crew's data-job).
-  function crewRowsHtml(date,excludeId,lead,techs,techAct,leadAct,idAttr,client){
+  function crewRowsHtml(date,excludeId,lead,techs,techAct,leadAct,idAttr,job){
     const dates=(Array.isArray(date)?date:[date]).filter(Boolean), first=dates[0]||'';
     const multi=dates.length>1;
     const availColor={available:'var(--green-dark)',unavailable:'var(--red)',partial:'var(--text2)',unknown:'var(--text3)'};
@@ -8791,8 +8800,8 @@ const JCITDispatch=(function(){
     const onJob=n=>lead.indexOf(n)>=0||techs.indexOf(n)>=0;
     return state.workers.filter(w=>w.active||onJob(w.name))
       .map(w=>({w,avail:first?availabilityFor(w.name,first):null,booked:sameDayBooked(w.name)}))
-      .map(({w,avail,booked})=>({w,avail,booked,bd:badgeFor(w.name,client)}))
-      .sort((x,y)=>((x.bd&&x.bd.state==='ok'?0:1)-(y.bd&&y.bd.state==='ok'?0:1))
+      .map(({w,avail,booked})=>({w,avail,booked,bd:badgeFor(w.name,job)}))
+      .sort((x,y)=>(badgeMissing(x.bd)-badgeMissing(y.bd))
         || ((AVAIL_RANK[x.avail&&x.avail.status]??2)-(AVAIL_RANK[y.avail&&y.avail.status]??2))
         || ((x.booked.length?1:0)-(y.booked.length?1:0)))
       .map(({w,avail,booked,bd})=>{
@@ -8829,14 +8838,14 @@ const JCITDispatch=(function(){
       +`</select>${pendingCrew.day?'<button type="button" class="btn btn-ghost btn-sm" data-dpact="nc-same">Same as the other days</button>':''}</div>`;
     const forTxt=pendingCrew.day?esc(shortDayLabel(pendingCrew.day)):(dates.length>1?esc(shortDayLabel(dates[0]))+' (⚠ covers every picked day)':(dates[0]?esc(shortDayLabel(dates[0])):'the picked date'));
     const list=pendingCrew.open
-      ? `<div class="dp-assign-list">${crewRowsHtml(dates,null,c.lead,c.technicians,'nc-tech','nc-lead','',newJobClient())||'<div style="font-size:13px;color:var(--text3)">No active crew.</div>'}</div>
-         <div class="dpf-hint">Available people are listed first for ${forTxt}. ⚠ = already on another job that day${sbTypeForClient(newJobClient())?'; 🪪 = has the '+esc(sbTypeForClient(newJobClient()).name)+' site badge (listed first)':''}.</div>`
+      ? `<div class="dp-assign-list">${crewRowsHtml(dates,null,c.lead,c.technicians,'nc-tech','nc-lead','',newJobInfo())||'<div style="font-size:13px;color:var(--text3)">No active crew.</div>'}</div>
+         <div class="dpf-hint">Available people are listed first for ${forTxt}. ⚠ = already on another job that day${sbTypesForJob(newJobInfo()).length?'; 🪪 = has the '+esc(sbTypesForJob(newJobInfo()).map(t=>t.name).join(' + '))+' site badge (listed first)':''}.</div>`
       : '';
     return `${dayPick}<div class="dpf-crew-chips">${chips}</div>
       <button type="button" class="btn btn-ghost btn-sm" data-dpact="nc-toggle">${pendingCrew.open?'Hide crew list':(names.length?'👥 Change crew':'👥 Pick crew')}</button>${list}`;
   }
-  // The job's client as typed in the New job form (picks which site badge the crew list checks for).
-  function newJobClient(){ const el=document.getElementById('dpf-client'); return el?el.value.trim():''; }
+  // The job's client and project as typed in the New job form (pick which site badges the crew list checks for).
+  function newJobInfo(){ const v=id=>{ const el=document.getElementById(id); return el?el.value.trim():''; }; return {client:v('dpf-client'),project:v('dpf-project')}; }
   // Site badges are fetched when a crew list opens (managers only); when they arrive, or changed, the list is drawn again.
   function loadBadgesThenRedraw(){
     ensureSiteBadges().then(function(changed){
@@ -8927,7 +8936,7 @@ const JCITDispatch=(function(){
   function assignModal(id){
     const j=jobById(id); if(!j) return '';
     const dayLabel=(function(){ const di=dayIndexOfDate(j.date); return di>=0&&di<=6?DAYS[di]:''; })();
-    const rows=crewRowsHtml(j.date,j.id,j.lead||[],j.technicians||[],'toggle-tech','toggle-lead',`data-job="${esc(j.id)}"`,j.client);
+    const rows=crewRowsHtml(j.date,j.id,j.lead||[],j.technicians||[],'toggle-tech','toggle-lead',`data-job="${esc(j.id)}"`,j);
     // "Suggested crew": who fits best, worked out on the server from each person's week, availability and drive times. It only
     // suggests; the list below and the Save crew button still decide.
     let suggHtml='';
@@ -9391,7 +9400,7 @@ const JCITDispatch=(function(){
       const h=document.getElementById('dpf-where-hint'); if(h) h.classList.remove('dpf-hint-bad');
     }
     if(t.id==='dpf-project'||t.id==='dpf-date') renderDupWarning();
-    if(t.id==='dpf-client'&&pendingCrew.open&&document.getElementById('dpf-crew-box')) renderNewCrewBox();
+    if((t.id==='dpf-client'||t.id==='dpf-project')&&pendingCrew.open&&document.getElementById('dpf-crew-box')) renderNewCrewBox();
   }
   function onChange(e){
     if(e.target&&e.target.id==='dp-status'){ statusChosen(e.target); return; }
