@@ -6537,6 +6537,8 @@ async function etaEnabled(){
   try{ const token=await getApiToken(); const res=await fetch('/api/eta',{headers:{'X-Jetcity-Authorization':'Bearer '+token}}); if(res.ok){ const d=await res.json(); if(d&&typeof d.enabled==='boolean'){ eta.enabled=d.enabled; return d.enabled; } } }catch(_){}
   return true;
 }
+let etaProbing=false;
+function etaProbe(){ if(etaProbing) return; etaProbing=true; etaEnabled().then(function(){ etaProbing=false; if(eta.enabled===false) document.querySelectorAll('.eta-row').forEach(function(el){ etaPaint(el.getAttribute('data-id')||''); }); },function(){ etaProbing=false; }); }
 const ETA_FRESH_MS=5*60*1000;
 function etaToday(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 // The ETA row for one job: nothing for a cancelled or past job, an online meeting, or an address with no street number.
@@ -6544,12 +6546,14 @@ function etaRowHtml(id,addr,date,cancelled,noprint){
   addr=String(addr==null?'':addr);
   if(!id||cancelled||!addr||!/\d/.test(addr)||JCITDispatch.isOnlineLocation(addr)) return '';
   const day=String(date||''); if(/^\d{4}-\d{2}-\d{2}/.test(day)&&day.slice(0,10)<etaToday()) return '';
+  if(eta.enabled===undefined) etaProbe(); // learn once whether drive times are on; if not, the ETA button is replaced by plain Directions
   return '<div class="eta-row'+(noprint?' pkt-noprint':'')+'" data-id="'+esc(String(id))+'" data-addr="'+esc(addr)+'">'+etaInner(String(id),addr)+'</div>';
 }
 function etaInner(id,addr){
   const q=JCITDispatch.mapQuery(addr)||addr;
   const dir='<a href="'+esc(mapsDirUrl(q))+'" data-mapdir="'+esc(q)+'" target="_blank" rel="noopener">🧭 Directions</a>';
   const btn=function(t){ return '<button type="button" class="btn btn-sm" data-id="'+esc(id)+'" onclick="etaGo(this.getAttribute(\'data-id\'))">'+t+'</button>'; };
+  if(eta.enabled===false&&!eta.busy[id]) return dir; // drive times are not switched on: no button, no red message, just Directions
   if(eta.busy[id]) return '<span class="eta-msg" role="status">🚗 Finding your location…</span>';
   const c=eta.cache[id];
   if(c&&Date.now()-c.at<ETA_FRESH_MS) return '<span class="eta-msg" role="status">🚗 About <b>'+esc(String(c.minutes))+' min</b> to drive from where you are'+(c.miles!=null?' ('+esc(String(c.miles))+' mi)':'')+(c.traffic?', with current traffic':', typical traffic')+'.</span> '+btn('Refresh')+' '+dir;
@@ -6578,7 +6582,7 @@ async function etaGo(id){
     if(res.status===429) throw new Error('Too many requests. Wait a minute and try again.');
     if(!res.ok) throw new Error('Could not get the drive time right now.');
     if(d&&d.ok&&Number.isFinite(d.minutes)) eta.cache[id]={minutes:d.minutes,miles:Number.isFinite(d.miles)?d.miles:null,traffic:!!d.traffic,at:Date.now()};
-    else eta.err[id]=(d&&ETA_WHY[d.reason])||ETA_WHY.route;
+    else{ if(d&&d.reason==='maps-off') eta.enabled=false; eta.err[id]=(d&&ETA_WHY[d.reason])||ETA_WHY.route; }
   }catch(e){ eta.err[id]=String(e&&e.message||e).slice(0,160); }
   eta.busy[id]=false; etaPaint(id);
 }
