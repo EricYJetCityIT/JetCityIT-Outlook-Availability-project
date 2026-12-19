@@ -757,6 +757,12 @@ input[type=text]::placeholder{color:var(--text3)}
 .dp-job-project{font-size:12.5px;font-weight:600;line-height:1.35;margin-bottom:4px}
 .dp-job-meta{font-size:11px;color:var(--text2);margin-bottom:6px}
 .dp-job-addr{font-size:11px;color:var(--text3);margin-bottom:8px}
+.dp-job-addr a{color:inherit;text-decoration:underline dotted}
+.eta-row{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;margin:6px 0 2px;font-size:13px}
+.eta-msg{color:var(--text2)}
+.eta-msg b{color:var(--text)}
+.eta-bad{color:var(--unavail-text)}
+.dpf-maplink{font-size:12px;margin-top:4px;min-height:0}
 .dp-job-crew{display:flex;gap:3px;margin-bottom:8px;flex-wrap:wrap}
 .dp-slot-empty{width:22px;height:22px;border-radius:50%;border:1px dashed var(--border2);color:var(--text3);display:inline-flex;align-items:center;justify-content:center;font-size:14px}
 .dp-badge-client{font-size:10px;font-weight:600;padding:2px 8px;border-radius:20px;background:#E6F1FB;color:#185FA5;display:inline-block;margin-right:4px}
@@ -1554,6 +1560,15 @@ if('serviceWorker' in navigator){
           <span class="zoom-val" id="zoom-val">100%</span>
           <button id="zoom-in" onclick="changeZoom(1)" aria-label="Zoom in">+</button>
         </div>
+      </div>
+      <div class="settings-row">
+        <h4>Maps app</h4>
+        <div class="seg" id="pref-map">
+          <button data-v="auto" onclick="uprefSet('mapApp','auto')">Auto</button>
+          <button data-v="apple" onclick="uprefSet('mapApp','apple')">Apple</button>
+          <button data-v="google" onclick="uprefSet('mapApp','google')">Google</button>
+        </div>
+        <p class="pref-help">Which app an address opens in. Auto uses Apple Maps on an iPhone or iPad and Google Maps everywhere else.</p>
       </div>
       <div class="settings-row phone-only">
         <h4>Marking times</h4>
@@ -6429,8 +6444,8 @@ function setDayNote(i,v){ techNotes[i]=String(v||'').slice(0,200); scheduleAutoS
 // availTouch: how a touch marks a time slot (tap = on release, double = two taps, hold = press and hold then drag,
 // lock = the grid is scroll-only until "Edit times" is pressed). availSens: how far a finger may move and still be a
 // tap. availRows: slot size. Server: api/src/functions/userPrefs.js. The device keeps a copy so the page starts right.
-const UPREF_DEFAULT={availTouch:'tap',availSens:'normal',availRows:'standard'};
-const UPREF_CHOICES={availTouch:['tap','double','hold','lock'],availSens:['sensitive','normal','careful'],availRows:['standard','comfortable','large']};
+const UPREF_DEFAULT={availTouch:'tap',availSens:'normal',availRows:'standard',mapApp:'auto'};
+const UPREF_CHOICES={availTouch:['tap','double','hold','lock'],availSens:['sensitive','normal','careful'],availRows:['standard','comfortable','large'],mapApp:['auto','apple','google']};
 const UPREF_HELP={tap:'Tap a time to mark it. Scrolling never marks anything.',double:'Tap a time twice to mark it. Single taps and scrolling do nothing. Double-tap a day to mark all of it.',hold:'Press and hold a time, then drag to mark more. A quick swipe just scrolls. Double-tap a day to mark all of it.',lock:'The grid is locked so scrolling cannot change it. Press Edit times to change it.'};
 const uprefs=Object.assign({},UPREF_DEFAULT);
 let uprefStarted=false, uprefTimer=0, uprefDirty={}, uprefTouched={}, uprefFails=0, uprefRetryTimer=0;
@@ -6440,7 +6455,7 @@ function uprefStoreDirty(){ try{ if(Object.keys(uprefDirty).length) localStorage
 function uprefMsg(t){ const el=document.getElementById('pref-msg'); if(!el) return; el.textContent=t||''; el.hidden=!t; }
 function uprefApply(){
   document.body.setAttribute('data-rows',uprefs.availRows);
-  [['pref-touch','availTouch'],['pref-sens','availSens'],['pref-rows','availRows']].forEach(function(p){
+  [['pref-touch','availTouch'],['pref-sens','availSens'],['pref-rows','availRows'],['pref-map','mapApp']].forEach(function(p){
     const el=document.getElementById(p[0]); if(!el) return;
     el.querySelectorAll('button').forEach(function(b){ const on=b.getAttribute('data-v')===uprefs[p[1]]; b.classList.toggle('active',on); b.setAttribute('aria-pressed',on?'true':'false'); });
   });
@@ -6484,6 +6499,88 @@ async function uprefStart(){
     if(res.ok){ const d=await res.json(); uprefTake(d&&d.prefs); try{ localStorage.setItem(uprefKey(),JSON.stringify(uprefs)); }catch(_){} uprefApply(); }
   }catch(_){ /* offline: the copy on this phone is used */ }
   if(Object.keys(uprefDirty).length) uprefSave(); // send what an earlier session could not
+}
+
+// ── Maps and drive time ──────────────────────────────────────────────────────────────────────────────────────────
+// Every address on the site opens in the maps app the person prefers (⚙ menu → Maps app: Auto, Apple or Google; Auto = Apple
+// Maps on an iPhone or iPad, Google Maps everywhere else). Address links carry data-map (the cleaned address), and the real
+// link is worked out at the moment of the click, so changing the preference applies to links already on screen.
+// "ETA from here" asks the device for its position ONLY when tapped, sends it to /api/eta for one live lookup, and the
+// position is never stored (api/src/functions/eta.js). The calendar's Smartsheet cell keeps one fixed Google link (server side).
+function mapIsApple(){
+  const p=uprefs.mapApp; if(p==='apple') return true; if(p==='google') return false;
+  return /iP(hone|ad|od)/.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+}
+function mapsUrl(q){
+  q=String(q==null?'':q).trim(); if(!q) return '';
+  return mapIsApple()?'https://maps.apple.com/?q='+encodeURIComponent(q):'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);
+}
+function mapsDirUrl(q){
+  q=String(q==null?'':q).trim(); if(!q) return '';
+  return mapIsApple()?'https://maps.apple.com/?daddr='+encodeURIComponent(q)+'&dirflg=d':'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(q)+'&travelmode=driving';
+}
+document.addEventListener('click',function(e){
+  const a=e.target&&e.target.closest?e.target.closest('a[data-map],a[data-mapdir]'):null; if(!a) return;
+  const d=a.getAttribute('data-mapdir'); a.href=d!=null?mapsDirUrl(d):mapsUrl(a.getAttribute('data-map')); // capture phase: runs before the browser follows the link
+},true);
+// The link under the Address field of New / Edit job: a quick way to check the address before saving.
+function addrLinkHtml(a){
+  a=String(a==null?'':a).trim(); if(!a||JCITDispatch.isOnlineLocation(a)) return '';
+  const q=JCITDispatch.mapQuery(a)||a;
+  return '<a href="'+esc(mapsUrl(q))+'" data-map="'+esc(q)+'" target="_blank" rel="noopener">📍 Check this address on the map ↗</a>';
+}
+const eta={cache:{},busy:{},err:{},enabled:undefined};
+// Is the server able to work out drive times at all (is the Maps key set)? Asked before the phone is asked for its position,
+// so nobody is prompted for their location and then told the feature is off. Unknown (a failed check) is treated as "try".
+async function etaEnabled(){
+  if(eta.enabled!==undefined) return eta.enabled;
+  try{ const token=await getApiToken(); const res=await fetch('/api/eta',{headers:{'X-Jetcity-Authorization':'Bearer '+token}}); if(res.ok){ const d=await res.json(); if(d&&typeof d.enabled==='boolean'){ eta.enabled=d.enabled; return d.enabled; } } }catch(_){}
+  return true;
+}
+const ETA_FRESH_MS=5*60*1000;
+function etaToday(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+// The ETA row for one job: nothing for a cancelled or past job, an online meeting, or an address with no street number.
+function etaRowHtml(id,addr,date,cancelled,noprint){
+  addr=String(addr==null?'':addr);
+  if(!id||cancelled||!addr||!/\d/.test(addr)||JCITDispatch.isOnlineLocation(addr)) return '';
+  const day=String(date||''); if(/^\d{4}-\d{2}-\d{2}/.test(day)&&day.slice(0,10)<etaToday()) return '';
+  return '<div class="eta-row'+(noprint?' pkt-noprint':'')+'" data-id="'+esc(String(id))+'" data-addr="'+esc(addr)+'">'+etaInner(String(id),addr)+'</div>';
+}
+function etaInner(id,addr){
+  const q=JCITDispatch.mapQuery(addr)||addr;
+  const dir='<a href="'+esc(mapsDirUrl(q))+'" data-mapdir="'+esc(q)+'" target="_blank" rel="noopener">🧭 Directions</a>';
+  const btn=function(t){ return '<button type="button" class="btn btn-sm" data-id="'+esc(id)+'" onclick="etaGo(this.getAttribute(\'data-id\'))">'+t+'</button>'; };
+  if(eta.busy[id]) return '<span class="eta-msg" role="status">🚗 Finding your location…</span>';
+  const c=eta.cache[id];
+  if(c&&Date.now()-c.at<ETA_FRESH_MS) return '<span class="eta-msg" role="status">🚗 About <b>'+esc(String(c.minutes))+' min</b> to drive from where you are'+(c.miles!=null?' ('+esc(String(c.miles))+' mi)':'')+(c.traffic?', with current traffic':', typical traffic')+'.</span> '+btn('Refresh')+' '+dir;
+  if(eta.err[id]) return '<span class="eta-msg eta-bad" role="status">'+esc(eta.err[id])+'</span> '+btn('Try again')+' '+dir;
+  return btn('🚗 ETA from here')+' '+dir;
+}
+function etaPaint(id){ document.querySelectorAll('.eta-row').forEach(function(el){ if(el.getAttribute('data-id')===id) el.innerHTML=etaInner(id,el.getAttribute('data-addr')||''); }); }
+function etaPosition(){
+  return new Promise(function(res,rej){
+    if(!navigator.geolocation){ rej(new Error('This device cannot share its location. Use Directions instead.')); return; }
+    navigator.geolocation.getCurrentPosition(function(p){ res(p.coords); },function(e){
+      rej(new Error(e&&e.code===1?'Location is turned off for this site. Allow it in your browser or phone settings, or use Directions.':(e&&e.code===3?'Finding your location took too long. Try again, or use Directions.':'Could not find your location. Use Directions instead.')));
+    },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
+  });
+}
+const ETA_WHY={'maps-off':'Drive times are not switched on yet. Use Directions.','job':'This job is no longer on the calendar.','address':'That address could not be found on the map. Use Directions.','route':'No driving route was found right now. Try again, or use Directions.'};
+async function etaGo(id){
+  if(!id||eta.busy[id]) return;
+  eta.busy[id]=true; delete eta.err[id]; etaPaint(id);
+  try{
+    if(!(await etaEnabled())) throw new Error(ETA_WHY['maps-off']); // nothing is asked of the phone; the catch below shows the message
+    const pos=await etaPosition(); // the phone asks permission here, after the tap, never before
+    const token=await getApiToken();
+    const res=await fetch('/api/eta',{method:'POST',headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},body:JSON.stringify({jobId:id,lat:Math.round(pos.latitude*1e4)/1e4,lon:Math.round(pos.longitude*1e4)/1e4})});
+    let d=null; try{ d=await res.json(); }catch(_){}
+    if(res.status===429) throw new Error('Too many requests. Wait a minute and try again.');
+    if(!res.ok) throw new Error('Could not get the drive time right now.');
+    if(d&&d.ok&&Number.isFinite(d.minutes)) eta.cache[id]={minutes:d.minutes,miles:Number.isFinite(d.miles)?d.miles:null,traffic:!!d.traffic,at:Date.now()};
+    else eta.err[id]=(d&&ETA_WHY[d.reason])||ETA_WHY.route;
+  }catch(e){ eta.err[id]=String(e&&e.message||e).slice(0,160); }
+  eta.busy[id]=false; etaPaint(id);
 }
 
 // ── Undo (phone): the last few changes to the grid, as snapshots ─────────────────────────────────────────────
@@ -8246,7 +8343,7 @@ const JCITDispatch=(function(){
   }
   function locationLineHtml(a,mapUrl){
     if(!a) return '';
-    if(!isOnlineLocation(a)) return `<div class="dp-wk-job-line">📍 <a href="${esc(mapUrl)}" target="_blank" rel="noopener">${esc(a)}</a></div>`;
+    if(!isOnlineLocation(a)) return `<div class="dp-wk-job-line">📍 <a href="${esc(mapUrl)}" data-map="${esc(mapQuery(a)||a)}" target="_blank" rel="noopener">${esc(a)}</a></div>`;
     var url=meetingUrl(a), label=esc(String(a).replace(/https:\/\/[^\s<>"']+/ig,'').replace(/\s{2,}/g,' ').replace(/^[\s\-–:]+|[\s\-–:]+$/g,'')||'Online meeting');
     var link=url?` · <a href="${esc(url)}" target="_blank" rel="noopener">Join meeting ↗</a>`
       :(/\bteams\b/i.test(a)?` · <a href="https://teams.microsoft.com/" target="_blank" rel="noopener">Open Teams ↗</a>`:'');
@@ -8572,7 +8669,7 @@ const JCITDispatch=(function(){
     return `<div class="dp-job${editable?'':' dp-job-ro'}${cat?' dp-job-'+cat:''}${rptCls}${j.cancelled?' dp-job-cancelled':''}" data-dpact="${editable?'edit':'detail'}" data-id="${j.id}">
       <div class="dp-job-project">${esc(j.project)}</div>
       ${meta?`<div class="dp-job-meta">${meta}</div>`:''}
-      ${j.address?`<div class="dp-job-addr">${esc(j.address)}</div>`:''}
+      ${j.address?`<div class="dp-job-addr">${isOnlineLocation(j.address)?esc(j.address):`<a href="${esc(mapsUrl(mapQuery(j.address)||j.address))}" data-map="${esc(mapQuery(j.address)||j.address)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(j.address)}</a>`}</div>`:''}
       <div class="dp-job-crew">${crewHtml||'<span class="dp-slot-empty">+</span>'}</div>
       <div>${j.client?`<span class="dp-badge-client">${esc(j.client)}</span>`:''}${statusHtml}${(j.attachments&&j.attachments.length)?`<span style="margin-left:6px;font-size:11px;color:var(--text3);white-space:nowrap" title="${j.attachments.length} attachment${j.attachments.length>1?'s':''}">📎${j.attachments.length>1?' '+j.attachments.length:''}</span>`:''}</div>
     </div>`;
@@ -8785,12 +8882,12 @@ const JCITDispatch=(function(){
       const jobs=mine.map(j=>{
         const isLead=(j.lead||[]).indexOf(name)>=0;
         const mates=crewOf(j).filter(c=>c.name!==name).map(c=>c.name+(c.lead?' (lead)':''));
-        const mapUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(mapQuery(j.address)||j.project);
+        const mapUrl=mapsUrl(mapQuery(j.address)||j.project);
         const cat=jobCategory(j);
         return `<div class="dp-wk-job${cat?' dp-wk-job-'+cat:''}${j.cancelled?' dp-wk-job-cancelled':''}">
           <div class="dp-wk-job-project">${esc(j.project)}${isLead?' <span class="hrs-tag" style="font-size:10px">You lead</span>':''}</div>
           <div class="dp-wk-job-line">🕒 ${esc(j.startTime||'TBD')}${j.duration?' · '+esc(j.duration)+' hrs':''}</div>
-          ${locationLineHtml(j.address,mapUrl)}
+          ${locationLineHtml(j.address,mapUrl)}${etaRowHtml(j.id,j.address,j.date,j.cancelled)}
           ${j.client?`<div class="dp-wk-job-line">🏢 ${esc(j.client)}</div>`:''}
           ${mates.length?`<div class="dp-wk-job-line">👥 With ${esc(mates.join(', '))}</div>`:'<div class="dp-wk-job-line" style="color:var(--text3)">Solo</div>'}
           ${j.poc?`<div class="dp-wk-job-line">☎ ${phoneLink(j.poc)}</div>`:''}
@@ -9062,7 +9159,7 @@ const JCITDispatch=(function(){
       `<label class="dp-fld">Project</label><input id="dpf-project" value="${esc(j.project||'')}" placeholder="Network install" autocomplete="off"/>
       <div id="dpf-project-err" class="dpf-err"></div><div id="dpf-dup" class="dpf-dup"></div>
       <div class="dp-row2"><div><label class="dp-fld">Client</label><input id="dpf-client" list="dpf-client-list" value="${esc(j.client||'')}" placeholder="Pick or type a client" autocomplete="off"/><datalist id="dpf-client-list">${clientDatalistOptions()}</datalist></div><div><label class="dp-fld">Status</label><select id="dpf-status">${statusOptions(j.status||'')}</select></div></div>
-      <label class="dp-fld">Address</label><input id="dpf-address" value="${esc(j.address||'')}" placeholder="100 Main St, Seattle"/>
+      <label class="dp-fld">Address</label><input id="dpf-address" value="${esc(j.address||'')}" placeholder="100 Main St, Seattle" oninput="document.getElementById('dpf-maplink').innerHTML=addrLinkHtml(this.value)"/><div class="dpf-maplink" id="dpf-maplink">${addrLinkHtml(j.address||'')}</div>
       <div class="dp-row3"><div><label class="dp-fld">Date</label><input id="dpf-date" type="date" value="${esc(j.date||'')}"/><div id="dpf-date-sum" class="dpf-date-sum" style="display:none"></div><div id="dpf-date-err" class="dpf-err"></div></div><div><label class="dp-fld">Start time</label>${startField}</div><div><label class="dp-fld">Duration (hrs)</label><input id="dpf-dur" value="${esc(j.duration||'')}" placeholder="4.0" inputmode="decimal"/></div></div>
       ${isNew?`<div id="dpf-days-box">${daysBoxHtml()}</div>`:''}
       <div id="dpf-where-hint" class="dpf-hint">Needs an address or a start time, or the board treats it as a calendar note and hides it.</div>
@@ -9143,12 +9240,12 @@ const JCITDispatch=(function(){
     const isReports=isManagerView&&mgrMode==='reports';
     const crew=crewOf(j);
     const crewLine=crew.length?crew.map(c=>esc(c.name)+(c.lead?' (lead)':'')).join(', '):'Unassigned';
-    const mapUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(mapQuery(j.address)||j.project);
+    const mapUrl=mapsUrl(mapQuery(j.address)||j.project);
     const reportUrl=reportFormUrl(j);
     return overlay(j.project,
       `${j.cancelled?`<div style="display:inline-block;background:var(--red);color:#fff;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:3px 10px;border-radius:6px;margin-bottom:10px">🚫 Cancelled</div>`:''}
       <div class="dp-wk-job-line">🕒 ${esc(j.startTime||'TBD')}${j.duration?' · '+esc(j.duration)+' hrs':''}</div>
-      ${locationLineHtml(j.address,mapUrl)}
+      ${locationLineHtml(j.address,mapUrl)}${etaRowHtml(j.id,j.address,j.date,j.cancelled)}
       ${j.client?`<div class="dp-wk-job-line">🏢 ${esc(j.client)}</div>`:''}
       ${(()=>{ const es=effectiveJobSheet(j); if(!es) return ''; const s=es.sheet;
         return `<div class="dp-wk-job-line">📊 ${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name||'Smartsheet')} ↗</a>`:esc(s.name||'Smartsheet')}${es.fromPlan?' <span style="color:var(--text3);font-size:12px">(from project plan)</span>':''}</div>`; })()}
@@ -9921,8 +10018,7 @@ async function renderParkingMap(container, data, token, address, blobUrls){
   function fmtDist(mi){ return mi<0.1?Math.round(mi*5280)+' ft':mi.toFixed(1)+' mi'; }
   // Driving directions TO the lot, opening the phone's default maps app: Apple
   // Maps on iPhone/iPad, Google Maps everywhere else (origin = current location).
-  var isIOS=/iP(hone|ad|od)/.test(navigator.userAgent||'') || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
-  function driveUrl(lat,lon){ return isIOS ? 'https://maps.apple.com/?daddr='+lat+','+lon+'&dirflg=d' : 'https://www.google.com/maps/dir/?api=1&destination='+lat+','+lon+'&travelmode=driving'; }
+  function driveUrl(lat,lon){ return mapIsApple() ? 'https://maps.apple.com/?daddr='+lat+','+lon+'&dirflg=d' : 'https://www.google.com/maps/dir/?api=1&destination='+lat+','+lon+'&travelmode=driving'; }
   var siteIcon=L.divIcon({className:'pk-site-icon',iconSize:[32,42],iconAnchor:[16,41],popupAnchor:[0,-36],
     html:'<svg width="32" height="42" viewBox="0 0 32 42" xmlns="http://www.w3.org/2000/svg"><path d="M16 1C8.3 1 2 7.3 2 15c0 9.6 14 26 14 26s14-16.4 14-26C30 7.3 23.7 1 16 1z" fill="#D6353F" stroke="#fff" stroke-width="2.5"/><circle cx="16" cy="15" r="5.5" fill="#fff"/></svg>'});
   L.marker([site.lat,site.lon],{icon:siteIcon,zIndexOffset:1000,keyboard:false}).addTo(map).bindPopup('<b>Site</b><br>'+esc(address));
@@ -9952,13 +10048,14 @@ async function renderParkingMap(container, data, token, address, blobUrls){
 async function openParkingList(address){
   address=(address||'').trim(); if(!address) return;
   var im=document.getElementById('info-menu'); if(im) im.classList.remove('open');
-  var gmaps='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('parking near '+address);
+  var mapName=mapIsApple()?'Apple Maps':'Google Maps'; // the maps app this person chose (⚙ menu → Maps app)
+  var gmaps=mapsUrl('parking near '+address);
   var blobUrls=[]; var pkMap=null;
   var ov=document.createElement('div'); ov.className='dp-overlay';
   ov.innerHTML='<div class="dp-modal" style="max-width:480px;width:94vw">'
     +'<div class="dp-modal-hd"><span class="dp-modal-title">Parking near the site</span><button class="dp-close" data-pk="close">✕</button></div>'
     +'<div class="dp-modal-bd"><div class="svc-map-sub">📍 '+esc(address)+'</div><div data-pk-body style="min-height:70px;color:var(--text3);font-size:13px;padding:8px 0">Finding parking…</div></div>'
-    +'<div class="dp-modal-ft"><a class="btn btn-sm" href="'+esc(gmaps)+'" target="_blank" rel="noopener">Open in Google Maps</a><button class="btn btn-sm" data-pk="close">Close</button></div></div>';
+    +'<div class="dp-modal-ft"><a class="btn btn-sm" href="'+esc(gmaps)+'" target="_blank" rel="noopener">Open in '+mapName+'</a><button class="btn btn-sm" data-pk="close">Close</button></div></div>';
   document.body.appendChild(ov);
   var onKey=function(ev){ if(ev.key==='Escape') cleanup(); };
   function cleanup(){ if(pkMap){ try{ pkMap.remove(); }catch(e){} pkMap=null; } blobUrls.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){} }); ov.remove(); document.removeEventListener('keydown',onKey); }
@@ -9970,14 +10067,14 @@ async function openParkingList(address){
     var res=await fetch('/api/parking?address='+encodeURIComponent(address),{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
     if(!res.ok) throw new Error('HTTP '+res.status);
     var data=await res.json();
-    if(data.error){ body.innerHTML='<div style="color:var(--text2)">'+esc(data.error)+'</div><div style="margin-top:6px;font-size:12px;color:var(--text3)">Try “Open in Google Maps” below.</div>'; return; }
-    if(!data.point){ body.innerHTML='<div style="color:var(--text2)">'+esc(data.error||'Could not locate that address.')+'</div><div style="margin-top:6px;font-size:12px;color:var(--text3)">Try “Open in Google Maps” below.</div>'; return; }
+    if(data.error){ body.innerHTML='<div style="color:var(--text2)">'+esc(data.error)+'</div><div style="margin-top:6px;font-size:12px;color:var(--text3)">Try “Open in '+mapName+'” below.</div>'; return; }
+    if(!data.point){ body.innerHTML='<div style="color:var(--text2)">'+esc(data.error||'Could not locate that address.')+'</div><div style="margin-top:6px;font-size:12px;color:var(--text3)">Try “Open in '+mapName+'” below.</div>'; return; }
     var note=(data.parking||[]).length
       ? '<div class="svc-note" style="margin-top:0">Tap a pin for its distance from the site and driving directions · <b style="color:#2563EB">blue</b> = garage / public lot, <b style="color:#E0952A">orange</b> = other lot · data from OpenStreetMap + City of Seattle (not every lot is listed).</div>'
-      : '<div class="svc-note" style="margin-top:0">No parking found within '+(data.radiusMi||0.5)+' mi in OpenStreetMap data — “Open in Google Maps” below may show more.</div>';
+      : '<div class="svc-note" style="margin-top:0">No parking found within '+(data.radiusMi||0.5)+' mi in OpenStreetMap data — “Open in '+mapName+'” below may show more.</div>';
     body.innerHTML='<div class="pk-map" data-pk-mapc></div>'+note;
-    renderParkingMap(body.querySelector('[data-pk-mapc]'), data, token, address, blobUrls).then(function(m){ pkMap=m; }).catch(function(err){ console.error('map render failed',err); var c=body.querySelector('[data-pk-mapc]'); if(c){ c.style.height='auto'; c.innerHTML='<div style="padding:10px;font-size:12px;color:var(--text3)">Map couldn’t load. Try “Open in Google Maps” below.</div>'; } });
-  }catch(e){ console.error('parking load failed',e); body.innerHTML='<div style="color:var(--red)">Couldn’t load parking. Try “Open in Google Maps” below.</div>'; }
+    renderParkingMap(body.querySelector('[data-pk-mapc]'), data, token, address, blobUrls).then(function(m){ pkMap=m; }).catch(function(err){ console.error('map render failed',err); var c=body.querySelector('[data-pk-mapc]'); if(c){ c.style.height='auto'; c.innerHTML='<div style="padding:10px;font-size:12px;color:var(--text3)">Map couldn’t load. Try “Open in '+mapName+'” below.</div>'; } });
+  }catch(e){ console.error('parking load failed',e); body.innerHTML='<div style="color:var(--red)">Couldn’t load parking. Try “Open in '+mapName+'” below.</div>'; }
 }
 // Team contacts — opened from the header ℹ️ Company info menu. One merged JCIT
 // crew list: numbers pulled from Entra plus any manually-added crew whose number
@@ -11694,7 +11791,7 @@ const TIP_LIB={
     '"My week" shows your jobs, hours and drive times for the week you picked. "Packet" on a day gathers the address, who to ask for, the crew, notes and files on one page you can print. It also shows your longest day and warns you if this week or next is heavy.',
     'On a phone you stay signed in. On a shared device, turn off "Stay signed in" or use "Sign out" in the ⚙ menu.']},
   crew:{who:'all',title:'Crew calendar',items:[
-    'Tap a job for the details, and start the daily report from it.',
+    'Tap a job for the details, and start the daily report from it. Addresses open in your maps app (Apple or Google, set in the ⚙ menu), and "ETA from here" shows the drive time from where you are.',
     'Can\'t make a job? "Ask someone to cover" sends it to another tech, and a manager approves the swap.',
     'The bell shows your job alerts. The magnifier (or Ctrl+K) searches jobs, people and plans.']},
   manager:{who:'editor',title:'Manager view',items:[
@@ -11733,6 +11830,9 @@ function tourSteps(){
 // Add a new entry at the TOP of this list with each release. People who have never seen the welcome tour don't get it
 // (the tour is their introduction); everyone else sees only the releases newer than the last one they dismissed.
 const WHATS_NEW=[
+  {id:'2026-12-18',date:'Dec 18',items:[
+    {t:'Maps. Every address is a link that opens in Apple Maps or Google Maps. Choose which in the ⚙ menu (Auto picks Apple on an iPhone or iPad).'},
+    {t:'ETA. Open a job and tap "ETA from here" to see how long the drive is from where you are now. Your location is used once and never saved.'}]},
   {id:'2026-12-16b',date:'Dec 16',items:[
     {t:'Week summary. "My week" now says how many days you work, your longest and lightest day, and gives a heads-up when the week or next week is heavy (overtime, a long day, or many days in a row).'}]},
   {id:'2026-12-16',date:'Dec 16',items:[
@@ -12082,9 +12182,9 @@ function pktJobHtml(c){
   let h='<div class="pkt-job"><div class="pkt-hd"><span class="pkt-time">'+esc(time)+'</span><span class="pkt-meta">'+esc(String(c.hours))+' h'+(c.estimated?' (estimated)':'')+(c.status?' · '+esc(c.status):'')+(c.iLead?' · you lead':'')+'</span></div>'
     +'<div class="pkt-proj">'+esc(c.project||'(no name)')+'</div>'+(c.client?'<div class="pkt-meta">'+esc(c.client)+'</div>':'');
   if(addr){
-    const mapUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(JCITDispatch.mapQuery(addr)||addr);
-    h+=pktRow('Where',(online?'💻 '+esc(addr):'<a href="'+esc(mapUrl)+'" target="_blank" rel="noopener">📍 '+esc(addr)+'</a>')
-      +((!online&&/\d/.test(addr))?'<div class="pkt-acts pkt-noprint"><button class="btn btn-sm" data-addr="'+esc(JCITDispatch.mapQuery(addr)||addr)+'" onclick="openParkingList(this.getAttribute(\'data-addr\'))">🅿️ Parking</button></div>':''));
+    const mapUrl=mapsUrl(JCITDispatch.mapQuery(addr)||addr);
+    h+=pktRow('Where',(online?'💻 '+esc(addr):'<a href="'+esc(mapUrl)+'" data-map="'+esc(JCITDispatch.mapQuery(addr)||addr)+'" target="_blank" rel="noopener">📍 '+esc(addr)+'</a>')
+      +((!online&&/\d/.test(addr))?'<div class="pkt-acts pkt-noprint"><button class="btn btn-sm" data-addr="'+esc(JCITDispatch.mapQuery(addr)||addr)+'" onclick="openParkingList(this.getAttribute(\'data-addr\'))">🅿️ Parking</button></div>':'')+etaRowHtml(c.id,addr,c.date,false,true));
   } else h+=pktRow('Where','<span class="pkt-meta">No address on the job yet</span>');
   const contacts=[];
   if(c.poc) contacts.push('<div>'+pktTel(c.poc)+' <span class="pkt-meta">(on site)</span></div>');
@@ -12623,7 +12723,7 @@ function openAmazonBuildings(e){
       // Only a real street address gets a map link ("undisclosed", or a bare city name, doesn't).
       var mappable=/\d/.test(addr)&&!/undisclosed/i.test(addr);
       return '<div class="ab-row"><div class="ab-num">'+esc(b.bldg||'')+'</div><div class="ab-info"><div class="ab-name">'+esc(b.name||'—')+'</div>'
-        +(addr?(mappable?'<a class="ab-addr" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(addr)+'" target="_blank" rel="noopener noreferrer">'+esc(addr)+'</a>':'<div class="ab-addr ab-noaddr">'+esc(addr)+'</div>'):'<div class="ab-addr ab-noaddr">No address on file</div>')
+        +(addr?(mappable?'<a class="ab-addr" href="'+esc(mapsUrl(addr))+'" data-map="'+esc(addr)+'" target="_blank" rel="noopener noreferrer">'+esc(addr)+'</a>':'<div class="ab-addr ab-noaddr">'+esc(addr)+'</div>'):'<div class="ab-addr ab-noaddr">No address on file</div>')
         +'</div></div>';
     }).join('');
   }

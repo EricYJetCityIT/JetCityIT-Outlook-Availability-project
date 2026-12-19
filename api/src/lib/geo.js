@@ -92,9 +92,9 @@ function parseRoute(j) {
   const s = (path && path.properties && (Number.isFinite(path.properties.durationInSeconds) ? path.properties : path.properties.summary))
     || (j && j.routes && j.routes[0] && j.routes[0].summary) || null;
   if (!s) return null;
-  const seconds = [s.durationInSeconds, s.travelTimeInSeconds, s.duration].find((n) => Number.isFinite(n));
+  const seconds = [s.durationTrafficInSeconds, s.durationInSeconds, s.travelTimeInSeconds, s.duration].find((n) => Number.isFinite(n)); // the 2025 service reports a traffic-aware time separately, when asked for one
   const meters = [s.distanceInMeters, s.lengthInMeters, s.lengthInMeter].find((n) => Number.isFinite(n));
-  return Number.isFinite(seconds) && seconds >= 0 ? { seconds, meters: Number.isFinite(meters) ? meters : null } : null;
+  return Number.isFinite(seconds) && seconds >= 0 ? { seconds, meters: Number.isFinite(meters) ? meters : null, traffic: Number.isFinite(s.durationTrafficInSeconds) } : null;
 }
 
 // -> { seconds, meters } | null
@@ -119,6 +119,31 @@ async function routeBetween(container, a, b, budget) {
   } catch (_) { out = null; }
   if (out) await putDoc(container, { id, type: 'route', seconds: out.seconds, meters: out.meters, at: new Date().toISOString() });
   return out;
+}
+
+// "How long from here, right now?" One live lookup, never cached and never stored: the starting point is a person's
+// current position, which must not end up in a cache document. Tries the route service that counts current traffic
+// (departing now) first, then the newer one (typical time, no live traffic). -> { seconds, meters, traffic } | null
+async function routeLive(a, b, budget) {
+  if (!enabled() || !a || !b) return null;
+  const ok = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lon);
+  if (!ok(a) || !ok(b)) return null;
+  if (budget.take()) {
+    try {
+      const res = await mapsFetch(`/route/directions/json?api-version=1.0&travelMode=car&traffic=true&query=${a.lat},${a.lon}:${b.lat},${b.lon}`);
+      if (res.ok) { const o = parseRoute(await res.json()); if (o) return { ...o, traffic: true }; }
+    } catch (_) { /* fall through to the other service */ }
+  }
+  // The newer service: asks for a traffic-aware time first, then (if it refuses that) the plain one.
+  for (const withTraffic of [true, false]) {
+    if (!budget.take()) break;
+    try {
+      const body = { type: 'FeatureCollection', features: [a, b].map((p, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { pointIndex: i, pointType: 'waypoint' } })), travelMode: 'driving', ...(withTraffic ? { optimizeRoute: 'fastestWithTraffic' } : {}) };
+      const res = await mapsFetch('/route/directions?api-version=2025-01-01', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.ok) { const o = parseRoute(await res.json()); if (o) return { seconds: o.seconds, meters: o.meters, traffic: !!o.traffic }; }
+    } catch (_) { /* try the plain request, then give up */ }
+  }
+  return null;
 }
 
 // Whole minutes by road between two street addresses, or null.
@@ -191,4 +216,4 @@ async function annotateTravel(container, workload, jobAddr, budget = newBudget()
   return meta;
 }
 
-module.exports = { enabled, cleanAddress, addressKey, newBudget, geocode, routeBetween, driveMinutes, parseRoute, judge, pairsOfDay, annotateTravel, BUFFER_MIN, TIGHT_SLACK_MIN };
+module.exports = { enabled, cleanAddress, addressKey, newBudget, geocode, routeBetween, routeLive, driveMinutes, parseRoute, judge, pairsOfDay, annotateTravel, BUFFER_MIN, TIGHT_SLACK_MIN };

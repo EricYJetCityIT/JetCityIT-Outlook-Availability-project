@@ -8,16 +8,17 @@ const { normNameKey } = require('../lib/nameKey');
 // and last initial must not share one record), so a person only ever reads or changes THEIR OWN. Nothing here is
 // anyone else's, so nothing here is editor-only. The values are fixed choices from a short list; anything else is
 // refused, so the document can never hold free text.
-//   'userprefs:<sign-in address>' = { toKey, prefs: { availTouch, availSens, availRows }, updatedAt }
+//   'userprefs:<sign-in address>' = { toKey, prefs: { availTouch, availSens, availRows, mapApp }, updatedAt }
 const CONTAINER_ID = 'dispatch';
 const PREFIX = 'userprefs:';
 const CHOICES = {
   availTouch: ['tap', 'double', 'hold', 'lock'],       // how a touch marks a time slot
   availSens: ['sensitive', 'normal', 'careful'],       // how far a finger may move and still count as a tap
   availRows: ['standard', 'comfortable', 'large'],     // size of the time slots
+  mapApp: ['auto', 'apple', 'google'],                  // which maps app an address opens in (auto = Apple on an iPhone or iPad, else Google)
 };
 const NAMES = Object.keys(CHOICES);
-const DEFAULTS = { availTouch: 'tap', availSens: 'normal', availRows: 'standard' };
+const DEFAULTS = { availTouch: 'tap', availSens: 'normal', availRows: 'standard', mapApp: 'auto' };
 
 // The sign-in address when there is one (stable and unique); the name key only as a fallback.
 const keyOf = (user) => String((user && user.upn) || '').trim().toLowerCase() || normNameKey(user && user.name);
@@ -29,7 +30,7 @@ function clean(prefs) {
 }
 
 // GET /api/prefs  -> { prefs }
-// PUT /api/prefs  { availTouch?, availSens?, availRows? }  -> { ok, prefs }   (only the fields sent change)
+// PUT /api/prefs  { availTouch?, availSens?, availRows?, mapApp? }  -> { ok, prefs }   (only the fields sent change)
 app.http('userPrefs', {
   methods: ['GET', 'PUT'],
   authLevel: 'anonymous',
@@ -47,7 +48,7 @@ app.http('userPrefs', {
 
       const body = await request.json().catch(() => null);
       if (!body || typeof body !== 'object') return { status: 400, jsonBody: { error: 'Send the preferences to change' } };
-      // Only our own three names are looked at (never a name inherited from Object.prototype).
+      // Only our own names are looked at (never a name inherited from Object.prototype).
       const changes = {};
       for (const k of NAMES) {
         if (!Object.prototype.hasOwnProperty.call(body, k)) continue;
