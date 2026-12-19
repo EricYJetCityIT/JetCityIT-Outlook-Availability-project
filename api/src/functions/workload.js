@@ -114,7 +114,9 @@ app.http('travelTest', {
       const dispatch = getContainer('dispatch');
       const [pa, pb] = [await geo.geocode(dispatch, a, budget), await geo.geocode(dispatch, b, budget)];
       const r = pa && pb ? await geo.routeBetween(dispatch, pa, pb, budget) : null;
-      return { jsonBody: { configured: true, geocoded: !!(pa && pb), routed: !!r, minutes: r ? Math.round(r.seconds / 60) : null, from: a, to: b } };
+      const out = { configured: true, geocoded: !!(pa && pb), routed: !!r, minutes: r ? Math.round(r.seconds / 60) : null, from: a, to: b };
+      if (!out.geocoded || !out.routed) out.service = await geo.probe(); // why it failed: the service's own status and reason (never the key)
+      return { jsonBody: out };
     } catch (e) {
       return authErrorResponse(e, context);
     }

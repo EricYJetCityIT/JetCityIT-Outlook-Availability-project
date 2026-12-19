@@ -216,4 +216,15 @@ async function annotateTravel(container, workload, jobAddr, budget = newBudget()
   return meta;
 }
 
-module.exports = { enabled, cleanAddress, addressKey, newBudget, geocode, routeBetween, routeLive, driveMinutes, parseRoute, judge, pairsOfDay, annotateTravel, BUFFER_MIN, TIGHT_SLACK_MIN };
+// What the Maps service itself answers to one geocode call: for /api/travel/test only, so a wrong key, a wrong plan or a blocked
+// account shows up as a status and a short reason instead of silently missing drive times. Never includes the key.
+async function probe() {
+  if (!enabled()) return { status: 0, reason: 'not configured' };
+  try {
+    const res = await mapsFetch('/geocode?api-version=2025-01-01&top=1&countryRegion=US&query=' + encodeURIComponent('400 Broad St, Seattle, WA'));
+    const text = await res.text();
+    return { status: res.status, ok: res.ok, reason: res.ok ? '' : String(text).replace(/[A-Za-z0-9_-]{30,}/g, '[…]').slice(0, 300) };
+  } catch (e) { return { status: 0, reason: String((e && e.message) || e).slice(0, 200) }; }
+}
+
+module.exports = { probe, enabled, cleanAddress, addressKey, newBudget, geocode, routeBetween, routeLive, driveMinutes, parseRoute, judge, pairsOfDay, annotateTravel, BUFFER_MIN, TIGHT_SLACK_MIN };
