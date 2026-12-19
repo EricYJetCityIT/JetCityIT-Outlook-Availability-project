@@ -71,7 +71,7 @@ async function geocode(container, address, budget) {
   }
   if (!budget.take()) return null;
   try {
-    const res = await mapsFetch(`/geocode?api-version=2025-01-01&top=1&countryRegion=US&query=${encodeURIComponent(q)}`);
+    const res = await mapsFetch(`/geocode?api-version=2025-01-01&top=1&query=${encodeURIComponent(q)}`);
     if (!res.ok) return null;
     const j = await res.json();
     const f = j && Array.isArray(j.features) ? j.features[0] : null;
@@ -221,7 +221,7 @@ async function annotateTravel(container, workload, jobAddr, budget = newBudget()
 async function probe() {
   if (!enabled()) return { status: 0, reason: 'not configured' };
   try {
-    const res = await mapsFetch('/geocode?api-version=2025-01-01&top=1&countryRegion=US&query=' + encodeURIComponent('400 Broad St, Seattle, WA'));
+    const res = await mapsFetch('/geocode?api-version=2025-01-01&top=1&query=' + encodeURIComponent('400 Broad St, Seattle, WA'));
     const text = await res.text();
     return { status: res.status, ok: res.ok, reason: res.ok ? '' : String(text).replace(/[A-Za-z0-9_-]{30,}/g, '[…]').slice(0, 300) };
   } catch (e) { return { status: 0, reason: String((e && e.message) || e).slice(0, 200) }; }
