@@ -7839,6 +7839,7 @@ const JCITDispatch=(function(){
   let dispatchLoadedAt=0;      // when the last successful load finished (ms)
   let dispatchLoadError=null;  // {kind,detail,at} from the last failed load; null after a success
   let dispatchSig='';          // fingerprint of the last data, so a refresh that changed nothing doesn't redraw
+  let dispatchVersion='';      // the server's version tag for the data held now; a refresh sends it back and the server answers "unchanged" without the whole schedule
   let pendingDispatchData=null;// a background refresh that came back while a popup was open (applied on close)
   let refreshWhenClosed=false; // a refresh came due while a popup was open
   // Live Client dropdown options, delivered with the dispatch data from the
@@ -7864,7 +7865,7 @@ const JCITDispatch=(function(){
     syncMeta={updatedAt:data.updatedAt||null,source:data.source||null};
     if(Array.isArray(data.clientOptions)) syncClientOptions=data.clientOptions;
     inactiveNames=Array.isArray(data.inactiveNames)?data.inactiveNames:[]; inactiveVersion=data.inactiveVersion||''; inactiveError=!!data.inactiveError;
-    dispatchLoaded=true; dispatchLoadedAt=Date.now(); dispatchLoadError=null;
+    dispatchLoaded=true; dispatchLoadedAt=Date.now(); dispatchLoadError=null; dispatchVersion=String(data.version||'');
     const sig=JSON.stringify([data.jobs||[],data.workers||[],data.inactiveNames||[]]);
     const changed=sig!==dispatchSig; dispatchSig=sig;
     return changed;
@@ -7878,9 +7879,11 @@ const JCITDispatch=(function(){
     return {kind,detail:m.slice(0,120),at:Date.now()};
   }
   // silent: background refresh — never sends the person off to sign in.
-  async function fetchDispatchData(silent){
+  // withVersion: ask "has it changed since the version I hold?" (only the quiet background refresh does; every other load wants the whole schedule).
+  async function fetchDispatchData(silent,withVersion){
     const token=silent?await getApiTokenSilent():await getApiToken();
-    const res=await fetch('/api/dispatch',{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+    const q=(withVersion&&dispatchLoaded&&!dispatchLoadError&&dispatchVersion)?'?v='+encodeURIComponent(dispatchVersion):'';
+    const res=await fetch('/api/dispatch'+q,{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
     if(!res.ok) throw new Error('HTTP '+res.status);
     return res.json();
   }
@@ -7946,7 +7949,7 @@ const JCITDispatch=(function(){
       const tk=await getApiTokenSilent();
       await fetch('/api/dispatch/sync-check',{method:'POST',headers:{'X-Jetcity-Authorization':'Bearer '+tk},signal:(window.AbortSignal&&AbortSignal.timeout)?AbortSignal.timeout(20000):undefined});
     }catch(_){}
-    try{ data=await fetchDispatchData(true); }
+    try{ data=await fetchDispatchData(true,true); if(data&&data.unchanged){ dispatchLoadedAt=Date.now(); dispatchLoadError=null; data=null; } } // nothing new on the server: keep what is on screen
     catch(e){ dispatchLoadError=describeLoadError(e); }
     // Availability for the week on screen can change too (people submitting).
     let availChanged=false;
@@ -12995,6 +12998,15 @@ function applyCachedRole(){
   }catch(_){}
   return false;
 }
+let dispatchPrefetched=false, badgesTimer=0;
+function dispatchPrefetch(){
+  if(dispatchPrefetched) return; dispatchPrefetched=true;
+  setTimeout(function(){ try{ if(typeof JCITDispatch!=='undefined') JCITDispatch.ensureLoaded().catch(function(){}); }catch(_){} },150); // a failure is remembered by the schedule itself; opening a view tries again
+}
+function badgesStartLater(){
+  clearTimeout(badgesTimer);
+  badgesTimer=setTimeout(function(){ if(currentUserIsEditor) fbStartPolling(); ntStartPolling(); },2500);
+}
 function applyMyRole(me){
   currentUserIsEditor=!!me.isEditor;
   currentUserIsFinance=!!me.isFinance;
@@ -13002,8 +13014,8 @@ function applyMyRole(me){
   currentUserIsTester=!!me.isTester;
   currentUserIsCardholder=!!me.isCardholder;
   currentUserIsAccessAdmin=!!me.isAccessAdmin;
-  if(currentUserIsEditor) fbStartPolling(); // red count of unfinished feedback on the Manager view tab
-  ntStartPolling(); // red count on the job-alerts bell (everyone signed in gets their own)
+  dispatchPrefetch();   // starts reading the schedule now, so Crew calendar and Dispatch open already filled
+  badgesStartLater();   // red counts (feedback on the Manager tab for editors, the job-alerts bell for everyone) wait a moment so they don't compete with the first screen
   pushOnOpen();     // the installed app asks about phone notifications once; everyone else is left alone
   ntOpenFromLink(); // a tapped push opens the bell
   uprefStart();     // this person's saved preferences (phone touch behaviour, slot size)
