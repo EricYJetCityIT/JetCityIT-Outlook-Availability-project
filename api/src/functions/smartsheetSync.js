@@ -151,6 +151,7 @@ app.http('smartsheetSync', {
     try {
       const force = new URL(request.url).searchParams.get('force') === 'true';
       const result = await runSync(context, force);
+      await eveningReminder(context);
       return { jsonBody: result };
     } catch (e) {
       context.error('Smartsheet sync failed:', e);
@@ -158,6 +159,12 @@ app.http('smartsheetSync', {
     }
   },
 });
+
+// The "Tomorrow" phone reminder rides along (it does nothing outside the evening). Never fails its caller.
+async function eveningReminder(context) {
+  try { await require('../lib/tomorrowPush').maybeSendTomorrow(getContainer(CONTAINER_ID), { log: (m) => context.log(m) }); }
+  catch (e) { context.log(`tomorrow reminder failed: ${String((e && e.message) || e).slice(0, 200)}`); }
+}
 
 // The cheap check behind the site's 5-minute auto-refresh (POST /api/dispatch/sync-check). GitHub's schedule
 // for /smartsheet-sync really fires every 6–18 hours, not every 10 minutes, so without this an edit made
@@ -185,4 +192,4 @@ async function checkForChanges(context) {
   return { checked: true, changed: !!r.synced };
 }
 
-module.exports = { runSync, checkForChanges };
+module.exports = { runSync, checkForChanges, eveningReminder };

@@ -1761,6 +1761,7 @@ if('serviceWorker' in navigator){
       </div>
     </div>
     <div class="card" id="mw-card" style="display:none"><div class="card-body" id="mw-body"></div></div>
+    <div class="card" id="pkts-card" style="display:none"><div class="card-body" id="pkts-body"></div></div>
     <div class="card" id="card-name">
       <div class="card-body">
         <div class="field-lbl">Your name</div>
@@ -10286,6 +10287,8 @@ msalInstance.initialize()
     if(msalAccount){
       var name = msalAccount.name || msalAccount.username.split('@')[0];
       finishLogin(name);
+    } else {
+      pktSavedWipe(); // nobody is signed in on this device, so nobody's saved jobs stay on it
     }
   }).catch(function(e){ console.error('MSAL init error:', e); });
 
@@ -11926,7 +11929,7 @@ function showPushPrompt(){
   const ov=document.createElement('div'); ov.className='dp-overlay'; ov.id='push-prompt';
   ov.innerHTML='<div class="dp-modal" style="max-width:420px;outline:none" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="pp-title">'
     +'<div class="dp-modal-hd"><span class="dp-modal-title" id="pp-title">Turn on job notifications</span></div>'
-    +'<div class="dp-modal-bd" data-pp-body><p style="margin:0 0 10px">Get a notification on this phone when you\'re added to a job, or when a job you\'re on moves, changes place or is cancelled.</p><p class="nt-time" style="margin:0">Your phone will ask to allow notifications. Tap Allow.</p></div>'
+    +'<div class="dp-modal-bd" data-pp-body><p style="margin:0 0 10px">Get a notification on this phone when you\'re added to a job, or when a job you\'re on moves, changes place or is cancelled, and an evening reminder of tomorrow\'s job.</p><p class="nt-time" style="margin:0">Your phone will ask to allow notifications. Tap Allow.</p></div>'
     +'<div class="dp-modal-ft" data-pp-ft><button class="btn btn-primary" data-pp="go">Turn on notifications</button></div></div>';
   document.body.appendChild(ov);
   const body=ov.querySelector('[data-pp-body]'), ft=ov.querySelector('[data-pp-ft]'), box=ov.querySelector('.dp-modal');
@@ -11955,6 +11958,7 @@ function showPushPrompt(){
 if('serviceWorker' in navigator){
   navigator.serviceWorker.addEventListener('message',function(ev){
     if(ev&&ev.data&&ev.data.type==='open-alerts'&&!document.getElementById('nt-title')) openAlerts();
+    if(ev&&ev.data&&ev.data.type==='open-packet') pktOpen({date:ev.data.date,name:'',all:false});
   });
 }
 // A tapped push that had to open the app fresh lands on /?alerts=1: show the bell right away.
@@ -12115,13 +12119,14 @@ document.addEventListener('keydown',function(ev){
 // ── My week (everyone): your own jobs, hours and drive times for the selected week ──────────────────────
 // Server: api/src/functions/myweek.js (only ever the signed-in person's own row).
 const mw={data:null,seq:0,on:false};
-function mwStart(){ mw.on=true; mwLoad(); }
+function mwStart(){ mw.on=true; mwLoad(); pktSync(); }
 async function mwLoad(){
   if(!mw.on||!selectedWeekKey) return;
   const key=selectedWeekKey, my=++mw.seq;
   if(mw.data&&mw.data.weekKey!==key){ mw.data=null; mwPaint(); } // another week's jobs must not sit under this week's dates
   try{ const d=await mgApi('/api/myweek?week='+encodeURIComponent(key)); if(my!==mw.seq) return; mw.data=d; }
-  catch(_){ if(my!==mw.seq) return; mw.data=null; }
+  catch(_){ if(my!==mw.seq) return; mw.data=null; mwPaint(); pktOfflineCard(true); return; }
+  pktOfflineCard(false);
   mwPaint();
 }
 function mwH(n){ return (Math.round(n*10)/10)+' h'; }
@@ -12217,6 +12222,13 @@ function tourSteps(){
 // Add a new entry at the TOP of this list with each release. People who have never seen the welcome tour don't get it
 // (the tour is their introduction); everyone else sees only the releases newer than the last one they dismissed.
 const WHATS_NEW=[
+  {id:'2026-12-26b',date:'Dec 26',items:[
+    {t:'Call and text your crew. Open a job or day packet to see Call and Text beside each name. On the day of a job you are on, there is also a ready "running late" text to the site contact.'},
+    {t:'No signal? Your own day packets for the next few days are saved on your phone (with "Stay signed in" on).'},
+    {t:'Phone notifications now include an evening reminder of tomorrow\'s job. Turn it off from the bell.'},
+    {t:'Availability that can\'t be saved is kept on your device and sent later, with a "Not saved" bar until it is. Also fixed: saving could remove calendar entries from the neighboring week.'},
+    {t:'Managers: Project reports lists what is still missing from the last 30 days, and Assign crew can apply one crew to several days of a project.'},
+  ]},
   {id:'2026-12-26',date:'Dec 26',items:[
     {t:'Holiday decorations. The site can wear a theme for a holiday. If you would rather not see it, turn "Holiday decorations" off in the ⚙ menu.'},
     {t:'Editors: Manager view → Themes previews a theme and applies it to everyone, with optional start and end dates.'},
@@ -12329,8 +12341,72 @@ async function mgApi(path){
   const token=await getApiToken();
   const res=await fetch(path,{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
   let data=null; try{ data=await res.json(); }catch(_){}
-  if(!res.ok) throw new Error((data&&data.error)||('Request failed ('+res.status+')'));
+  if(!res.ok){ const er=new Error((data&&data.error)||('Request failed ('+res.status+')')); er.status=res.status; throw er; }
   return data;
+}
+// ── Your own day packets, saved on this device for when there is no signal ────
+// Only the signed-in person's, only while "Stay signed in" is on, kept two days at most, and wiped at sign-out.
+const PKTS_KEY='jcit-pkt-v1';
+let pktGen=0, pktSyncAt=0;
+function pktOwner(){ return msalAccount&&msalAccount.username ? msalAccount.username.toLowerCase() : ''; }
+function pktSavedWipe(){ pktGen++; pktSyncAt=0; try{ localStorage.removeItem(PKTS_KEY); }catch(_){} }
+function pktSavedRead(){
+  try{
+    const s=JSON.parse(localStorage.getItem(PKTS_KEY));
+    if(!s) return {};
+    if(s.owner!==pktOwner()){ pktSavedWipe(); return {}; }
+    const today=etaToday(), days=s.days||{};
+    Object.keys(days).forEach(k=>{ if(k<today||Date.now()-days[k].savedAt>48*3600000) delete days[k]; });
+    return days;
+  }catch(_){ return {}; }
+}
+function pktSavedPut(date,d){
+  if(!AUTH_STAY||!pktOwner()||date<etaToday()) return;
+  const days=pktSavedRead();
+  if(d&&d.packets&&d.packets.length&&d.packets[0].jobs.length) days[date]={savedAt:Date.now(),d:d}; else delete days[date];
+  try{ localStorage.setItem(PKTS_KEY,JSON.stringify({owner:pktOwner(),days:days})); }catch(_){}
+}
+// Saves today and the next four days. Quiet: it never sends anyone to sign in.
+async function pktSync(){
+  if(!AUTH_STAY||!pktOwner()||navigator.onLine===false||Date.now()-pktSyncAt<30*60000) return;
+  pktSyncAt=Date.now(); const gen=pktGen;
+  try{
+    const token=await getApiTokenSilent();
+    for(let i=0;i<5;i++){
+      const day=new Date(); day.setDate(day.getDate()+i);
+      const iso=day.getFullYear()+'-'+String(day.getMonth()+1).padStart(2,'0')+'-'+String(day.getDate()).padStart(2,'0');
+      const res=await fetch('/api/packet?date='+iso,{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+      if(gen!==pktGen) return; // signed out while this was running
+      if(res.status===401||res.status===403){ pktSavedWipe(); return; }
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      const d=await res.json();
+      if(gen!==pktGen) return;
+      if(d.onRoster===false){ pktSavedWipe(); return; }
+      pktSavedPut(iso,d);
+    }
+  }catch(_){ pktSyncAt=0; }
+}
+// The way in when "My week" can't load: one button per saved day.
+function pktOfflineCard(failed){
+  const card=document.getElementById('pkts-card'); if(!card) return;
+  const days=(failed||navigator.onLine===false)?pktSavedRead():{};
+  const keys=Object.keys(days).sort();
+  card.style.display=keys.length?'':'none';
+  if(keys.length) document.getElementById('pkts-body').innerHTML='<div class="card-title" style="margin-bottom:8px">Saved on this phone</div>'
+    +keys.map(k=>'<button class="btn btn-sm" style="margin:0 8px 8px 0" data-date="'+k+'" onclick="pktOpenEl(this)">📋 '+esc(pktDate(k))+'</button>').join('');
+}
+window.addEventListener('online',function(){ pktOfflineCard(false); pktSync(); });
+window.addEventListener('offline',function(){ pktOfflineCard(true); });
+document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') pktSync(); });
+// A tapped "Tomorrow" reminder that had to open the app lands on /?packet=date; kept through a sign-in trip.
+try{ const m=/[?&]packet=(\d{4}-\d{2}-\d{2})(&|$)/.exec(location.search); if(m) sessionStorage.setItem('jc-open-packet',m[1]); }catch(_){}
+function pktOpenFromLink(){
+  try{
+    const date=sessionStorage.getItem('jc-open-packet'); if(!date) return;
+    sessionStorage.removeItem('jc-open-packet');
+    if(/[?&]packet=/.test(location.search)) history.replaceState(null,'',location.pathname+location.hash);
+    setTimeout(function(){ pktOpen({date:date,name:'',all:false}); },300);
+  }catch(_){}
 }
 const WL_DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const wl={data:null,loading:false,err:'',issuesOnly:false,open:{},seq:0};
@@ -12672,17 +12748,34 @@ async function pktOpen(opts){
   });
   dlgKeys(ov,close);
   const body=ov.querySelector('#pkt-body');
-  try{
-    const qs='date='+encodeURIComponent(opts.date)+(opts.all?'&all=1':'')+(opts.name?'&name='+encodeURIComponent(opts.name):'');
-    const d=await mgApi('/api/packet?'+qs);
-    if(my!==pkt.seq||!document.body.contains(ov)) return;
+  const own=!opts.all&&!opts.name;
+  let shownSaved=false, waiting=null;
+  const show=function(d,savedAt){
     pkt.data=d; pkt.multi=!!(opts.all||opts.name);
     const one=d.packets.length===1?d.packets[0]:null;
     ov.querySelector('#pkt-title').textContent=(opts.all?'Day packets · ':(one&&pkt.multi?one.name+' · ':'Your day · '))+pktDate(opts.date);
-    body.innerHTML=pktBodyHtml(d,!!opts.all||!!opts.name);
-    fillCrewContacts(body);
+    body.innerHTML=(savedAt?'<div class="fm-banner fm-warn">Saved '+esc(new Date(savedAt).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'}))+'. No connection, so this may have changed.</div>':'')+pktBodyHtml(d,!!opts.all||!!opts.name);
+    if(savedAt){ // drop what needs the network
+      body.querySelectorAll('.eta-row,.pkt-acts').forEach(x=>x.remove());
+      body.querySelectorAll('[data-pkt="map"],[data-dpact="attachment"]').forEach(x=>{ const t=document.createElement('span'); t.textContent=x.textContent; x.replaceWith(t); });
+    } else fillCrewContacts(body);
     ov.querySelector('#pkt-print').disabled=!d.packets.length;
+  };
+  const saved=own?pktSavedRead()[opts.date]:null;
+  const useSaved=function(){ if(!saved||my!==pkt.seq||!document.body.contains(ov)) return false; shownSaved=true; show(saved.d,saved.savedAt); return true; };
+  try{
+    const qs='date='+encodeURIComponent(opts.date)+(opts.all?'&all=1':'')+(opts.name?'&name='+encodeURIComponent(opts.name):'');
+    if(saved) waiting=setTimeout(useSaved,navigator.onLine===false?0:6000); // a weak signal can hang for a long time
+    const d=await mgApi('/api/packet?'+qs);
+    clearTimeout(waiting);
+    if(own) pktSavedPut(opts.date,d);
+    if(my!==pkt.seq||!document.body.contains(ov)) return;
+    show(d,0);
   }catch(e){
+    clearTimeout(waiting);
+    const st=e&&e.status;
+    if(st===401||st===403) pktSavedWipe();
+    else if((!st||st>=500||st===429)&&(shownSaved||useSaved())) return;
     if(my!==pkt.seq||!document.body.contains(ov)) return;
     body.innerHTML='<div class="empty"><p style="color:var(--red)">Could not load the packet: '+esc(String(e.message||e).slice(0,140))+'</p></div>';
   }
@@ -12803,7 +12896,7 @@ function openAlerts(e){
   if(e) e.stopPropagation();
   ['info-menu','settings-menu'].forEach(function(id){ const m=document.getElementById(id); if(m) m.classList.remove('open'); });
   const opener=document.getElementById('nt-btn');
-  const st={items:null,prefs:{emailOff:false},err:'',prefMsg:'',push:null,swaps:null,swapMsg:''};
+  const st={items:null,prefs:{emailOff:false,tomorrowOff:false},err:'',prefMsg:'',push:null,swaps:null,swapMsg:''};
   const ov=document.createElement('div'); ov.className='dp-overlay';
   ov.innerHTML='<div class="dp-modal" style="max-width:520px;outline:none" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="nt-title">'
     +'<div class="dp-modal-hd"><span class="dp-modal-title" id="nt-title">Job alerts</span><button class="dp-close" data-nt="close" aria-label="Close">✕</button></div>'
@@ -12835,6 +12928,7 @@ function openAlerts(e){
     const pu=st.push;
     ft.innerHTML='<div style="display:grid;gap:6px;flex:1;min-width:0">'
       +'<label class="nt-pref"><input type="checkbox" id="nt-email" '+(st.prefs.emailOff?'':'checked')+' data-nt="email"/> Email me about job changes</label>'
+      +(pu&&pu.on?'<label class="nt-pref"><input type="checkbox" id="nt-tomorrow" '+(st.prefs.tomorrowOff?'':'checked')+'/> Evening reminder of tomorrow’s job</label>':'')
       +(pu&&pu.supported?'<label class="nt-pref"><input type="checkbox" id="nt-push" '+(pu.on?'checked':'')+(pu.perm==='denied'?' disabled':'')+'/> Notify this phone</label>'
         +(pu.perm==='denied'?'<span class="nt-time">Blocked in this phone\'s settings. Allow notifications for this app there to use this.</span>':''):'')
       +'<span class="nt-pref" id="nt-pref-msg" role="status">'+esc(st.prefMsg)+'</span></div>'
@@ -12863,6 +12957,13 @@ function openAlerts(e){
         else { await pushDisable(); st.prefMsg='Phone notifications off'; }
       }catch(err){ st.prefMsg='Could not change that'; }
       st.push=await pushState(); render(); const c=ov.querySelector('#nt-push'); if(c) c.focus();
+      return;
+    }
+    if(ev.target.id==='nt-tomorrow'){
+      const on=ev.target.checked;
+      try{ const r=await ntApi('PUT','/prefs',{tomorrowOff:!on}); st.prefs=r.prefs||st.prefs; st.prefMsg=on?'Evening reminder on':'Evening reminder off'; }
+      catch(_){ st.prefMsg='Could not save that. Please try again.'; }
+      render(); const t=ov.querySelector('#nt-tomorrow'); if(t) t.focus();
       return;
     }
     if(ev.target.id!=='nt-email') return;
@@ -13340,6 +13441,7 @@ function authSyncUI(){
 // Changing it moves the sign-in to the other store (so nobody has to sign in again) and reloads once.
 function authSetStay(on){
   if(!!on===AUTH_STAY) return;
+  if(!on) pktSavedWipe();
   try{ flushPendingSave(); }catch(_){}
   try{ localStorage.setItem('jcit-stay',on?'1':'0'); }catch(_){}
   if(on) authCopy('sessionStorage','localStorage',false); else authCopy('localStorage','sessionStorage',true);
@@ -13357,7 +13459,7 @@ async function authSignOut(){
   if(queued.length && !(await jcConfirm({title:queued.length+' job sheet change'+(queued.length===1?' hasn’t':'s haven’t')+' been sent',body:'This phone still has '+(queued.length===1?'it':'them')+' waiting. Signing out deletes '+(queued.length===1?'it':'them')+'.',yes:'Sign out anyway',no:'Stay signed in',danger:true}))) return;
   try{ for(const q of queued) await jsOutboxDelete(q.id); }catch(_){}
   try{ if(typeof pushDisable==='function') await pushDisable(); }catch(_){} // this phone stops getting this person's job alerts
-  try{ avqWrite({}); avqUI(); localStorage.removeItem('jc-pending-saves'); sessionStorage.removeItem('jc-me'); }catch(_){}
+  try{ pktSavedWipe(); avqWrite({}); avqUI(); localStorage.removeItem('jc-pending-saves'); sessionStorage.removeItem('jc-me'); }catch(_){}
   try{ if(typeof fmWipeSaved==='function') await fmWipeSaved(); }catch(_){}
   try{ await msalInstance.logoutRedirect({ account: msalAccount, postLogoutRedirectUri: msalConfig.auth.redirectUri }); }
   catch(e){ try{ Object.keys(localStorage).filter(authIsMsalKey).forEach(function(k){ localStorage.removeItem(k); }); Object.keys(sessionStorage).filter(authIsMsalKey).forEach(function(k){ sessionStorage.removeItem(k); }); }catch(_){} location.reload(); }
@@ -13395,6 +13497,8 @@ function finishLogin(name){
   loadMyRole();
   clogResume();
   authReplayStashed(); // edits that were waiting when the sign-in had to be renewed
+  // here rather than after the role loads: with no signal the role never arrives
+  if(navigator.onLine===false) pktOfflineCard(true); else setTimeout(pktSync,4000);
 }
 
 // Ask the API whether this user may edit (Entra DataEditor role or EDITOR_UPNS).
@@ -13451,6 +13555,7 @@ function applyMyRole(me){
   badgesStartLater();   // red counts (feedback on the Manager tab for editors, the job-alerts bell for everyone) wait a moment so they don't compete with the first screen
   pushOnOpen();     // the installed app asks about phone notifications once; everyone else is left alone
   ntOpenFromLink(); // a tapped push opens the bell
+  pktOpenFromLink(); // and a tapped "Tomorrow" reminder opens that day
   uprefStart();     // this person's saved preferences (phone touch behaviour, slot size)
   themeStart();     // the site's current theme (Manager view > Themes)
   mwStart();        // "My week" on the availability tab
@@ -13505,6 +13610,10 @@ function renewByRedirect(scopes){
   if(authRedirectP) return authRedirectP;
   authRedirectP=(async function(){
     if(navigator.onLine===false){ const oe=new Error('Offline'); oe.offline=true; throw oe; }
+    { const ctl=new AbortController(), t=setTimeout(function(){ ctl.abort(); },5000);
+      try{ await fetch('/',{method:'HEAD',cache:'no-store',signal:ctl.signal}); }
+      catch(_){ authRedirectP=null; const oe=new Error('Offline'); oe.offline=true; throw oe; }
+      finally{ clearTimeout(t); } }
     let last=0; try{ last=+sessionStorage.getItem('jc-redir')||0; }catch(_){}
     if(Date.now()-last<60000){ clog('sign-in','Asked to sign in again within a minute (loop stopped)'); authShowSignIn('Please sign in again.'); throw new Error('Sign-in needed'); }
     try{ sessionStorage.setItem('jc-redir',String(Date.now())); }catch(_){}

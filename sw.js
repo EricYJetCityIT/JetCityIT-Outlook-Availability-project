@@ -13,8 +13,12 @@
 const CACHE = 'jcit-shell-v1';
 const NET_TIMEOUT_MS = 6000;
 
-self.addEventListener('install', () => {
+self.addEventListener('install', (event) => {
   self.skipWaiting();
+  // Save the app itself on the first visit, so it can open with no signal (and show the saved day packets).
+  event.waitUntil(caches.open(CACHE).then((cache) => Promise.all(
+    ['/', '/vendor/msal-browser-2.38.3.min.js', '/tmobile-report.js', '/holiday.js', '/holiday.css', '/logo.png'].map((u) => cache.add(u).catch(() => {})),
+  )).catch(() => {}));
 });
 
 self.addEventListener('activate', (event) => {
@@ -79,10 +83,12 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   // Only ever open a page of this site, whatever the push said.
-  let target = '/';
+  let target = '/', packet = null;
   try {
     const u = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin);
     if (u.origin === self.location.origin) target = u.pathname + u.search;
+    const m = u.origin === self.location.origin && /^\?packet=(\d{4}-\d{2}-\d{2})$/.exec(u.search);
+    if (m) packet = m[1];
   } catch (_) { /* keep '/' */ }
   event.waitUntil((async () => {
     // Reuse an already-open crew calendar window (not another page of this site, like the help desk): bring it
@@ -94,7 +100,7 @@ self.addEventListener('notificationclick', (event) => {
       if (path !== '/' && path !== '/index.html') continue;
       try {
         await w.focus();
-        w.postMessage({ type: 'open-alerts' });
+        w.postMessage(packet ? { type: 'open-packet', date: packet } : { type: 'open-alerts' });
         return;
       } catch (_) { /* try the next window, or open one */ }
     }

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": { "description": "Sends the crew calendar's evening 'Tomorrow' reminder on time (GitHub's schedule runs hours late). See infra/README.md." },
+  "parameters": {
+    "logicAppName": { "type": "string", "defaultValue": "jetcityit-crew-reminder" },
+    "location": { "type": "string", "defaultValue": "[resourceGroup().location]" },
+    "siteUrl": { "type": "string", "defaultValue": "https://crew-calendar.jetcityit.com" },
+    "syncSecret": { "type": "securestring", "metadata": { "description": "The same value as the SYNC_SECRET setting on the crew calendar Static Web App." } }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('logicAppName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": { "siteUrl": { "type": "string" }, "syncSecret": { "type": "securestring" } },
+          "triggers": {
+            "Evenings": {
+              "type": "Recurrence",
+              "recurrence": { "frequency": "Day", "interval": 1, "timeZone": "Pacific Standard Time", "schedule": { "hours": [ 17, 18, 19, 20 ], "minutes": [ 0, 30 ] } }
+            }
+          },
+          "actions": {
+            "Tomorrow_reminder": {
+              "type": "Http",
+              "runAfter": {},
+              "inputs": {
+                "method": "POST",
+                "uri": "@{concat(parameters('siteUrl'), '/api/tomorrow-reminder')}",
+                "headers": { "X-Sync-Secret": "@parameters('syncSecret')" },
+                "retryPolicy": { "type": "none" }
+              },
+              "runtimeConfiguration": { "secureData": { "properties": [ "inputs" ] } }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "siteUrl": { "value": "[parameters('siteUrl')]" },
+          "syncSecret": { "value": "[parameters('syncSecret')]" }
+        }
+      }
+    }
+  ]
+}

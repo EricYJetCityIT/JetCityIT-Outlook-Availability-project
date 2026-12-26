@@ -1,6 +1,6 @@
 const { app } = require('@azure/functions');
 const { requireUser, authErrorResponse } = require('../lib/auth');
-const { runSync, checkForChanges } = require('./smartsheetSync');
+const { runSync, checkForChanges, eveningReminder } = require('./smartsheetSync');
 
 // User-triggered "Refresh" for the Dispatch board and Crew calendar. Lets a
 // signed-in @jetcityit.com user pull the latest from the "JCIT 2026 Crew
@@ -53,7 +53,9 @@ app.http('dispatchSyncCheck', {
       return authErrorResponse(e, context);
     }
     try {
-      return { jsonBody: await checkForChanges(context) };
+      const result = await checkForChanges(context);
+      await eveningReminder(context);
+      return { jsonBody: result };
     } catch (e) {
       context.log(`dispatch sync-check failed: ${String((e && e.message) || e).slice(0, 200)}`);
       return { jsonBody: { checked: false, changed: false, error: true } };

@@ -103,7 +103,7 @@ function loadWebPush() {
 // Sends one notification { title, body, url } to every device a person has registered. Devices the push service
 // says are gone (404 / 410) are forgotten. Never throws: returns { sent, failed, removed }. `webpush` can be passed
 // in (tests); otherwise the real library is loaded here.
-async function pushToPerson(container, toKey, payload, { log = () => {}, webpush } = {}) {
+async function pushToPerson(container, toKey, payload, { log = () => {}, webpush, ttl = 86400 } = {}) {
   const result = { sent: 0, failed: 0, removed: 0 };
   const subs = (await subsFor(container, toKey)).filter((s) => isPushEndpoint(s.endpoint));
   if (!subs.length) return result;
@@ -119,7 +119,7 @@ async function pushToPerson(container, toKey, payload, { log = () => {}, webpush
   });
   await Promise.all(subs.map(async (s) => {
     try {
-      await withTimeout(wp.sendNotification({ endpoint: s.endpoint, keys: s.keys }, body, { TTL: 86400, urgency: 'normal', timeout: SEND_TIMEOUT_MS }), SEND_TIMEOUT_MS + 1000);
+      await withTimeout(wp.sendNotification({ endpoint: s.endpoint, keys: s.keys }, body, { TTL: ttl, urgency: 'normal', timeout: SEND_TIMEOUT_MS }), SEND_TIMEOUT_MS + 1000);
       result.sent++;
     } catch (e) {
       if (e && (e.statusCode === 404 || e.statusCode === 410)) {

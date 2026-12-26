@@ -17,9 +17,9 @@ const q = (container, query, parameters) => container.items.query({ query, param
 async function readPrefs(container, toKey) {
   try {
     const { resource } = await container.item(PREFS_PREFIX + toKey, PREFS_PREFIX + toKey).read();
-    return { emailOff: !!(resource && resource.emailOff) };
+    return { emailOff: !!(resource && resource.emailOff), tomorrowOff: !!(resource && resource.tomorrowOff) };
   } catch (e) {
-    if (e.code === 404) return { emailOff: false };
+    if (e.code === 404) return { emailOff: false, tomorrowOff: false };
     throw e;
   }
 }
@@ -98,10 +98,14 @@ app.http('notificationsPrefs', {
       const toKey = keyOf(user);
       if (!toKey) return { status: 400, jsonBody: { error: 'No name on this sign-in' } };
       const body = await request.json().catch(() => null);
-      if (!body || typeof body.emailOff !== 'boolean') return { status: 400, jsonBody: { error: 'emailOff must be true or false' } };
+      const given = ['emailOff', 'tomorrowOff'].filter((k) => body && typeof body[k] === 'boolean');
+      if (!given.length) return { status: 400, jsonBody: { error: 'emailOff or tomorrowOff must be true or false' } };
       const id = PREFS_PREFIX + toKey;
-      await getContainer(CONTAINER_ID).items.upsert({ id, type: 'notifprefs', toKey, emailOff: body.emailOff, updatedAt: new Date().toISOString() });
-      return { jsonBody: { ok: true, prefs: { emailOff: body.emailOff } } };
+      const container = getContainer(CONTAINER_ID);
+      const prefs = await readPrefs(container, toKey); // one switch must not reset the other
+      given.forEach((k) => { prefs[k] = body[k]; });
+      await container.items.upsert({ id, type: 'notifprefs', toKey, ...prefs, updatedAt: new Date().toISOString() });
+      return { jsonBody: { ok: true, prefs } };
     } catch (e) {
       return authErrorResponse(e, context);
     }
