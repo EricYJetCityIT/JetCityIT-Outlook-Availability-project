@@ -3,7 +3,7 @@
 // person's "Holiday decorations: Off". Dates are Seattle days. Cosmetic only.
 (function(){
   var KEY='jc-holiday', OFF='jc-decor';
-  var LOOK={original:{cls:'',greet:''},christmas:{cls:'xmas',greet:'Happy Holidays from Jet City IT'},newyear:{cls:'newyear',greet:'Happy New Year {year} from Jet City IT'},valentine:{cls:'valentine',greet:'Happy Valentine\'s Day from Jet City IT'},stpatricks:{cls:'stpatricks',greet:'Happy St. Patrick\'s Day from Jet City IT'},easter:{cls:'easter',greet:'Happy Easter from Jet City IT'}};
+  var LOOK={original:{cls:'',greet:''},christmas:{cls:'xmas',greet:'Happy Holidays from Jet City IT'},newyear:{cls:'newyear',greet:'Happy New Year {year} from Jet City IT'},valentine:{cls:'valentine',greet:'Happy Valentine\'s Day from Jet City IT'},stpatricks:{cls:'stpatricks',greet:'Happy St. Patrick\'s Day from Jet City IT'},easter:{cls:'easter',greet:'Happy Easter from Jet City IT'},july4:{cls:'july4',greet:'Happy 4th of July from Jet City IT'}};
   // What the site shows until the server has been heard from: the Christmas theme that was already running.
   var cfg={theme:'christmas',start:'',end:'2026-12-30',upcoming:[]}, preview='', off=false;
   var isDay=function(s){ return s===''||/^\d{4}-\d{2}-\d{2}$/.test(s); };
