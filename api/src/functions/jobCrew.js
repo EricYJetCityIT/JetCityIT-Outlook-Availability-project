@@ -50,6 +50,8 @@ app.http('jobCrewBatch', {
       const sheet = await fetchSheet();
       const { COLUMNS } = resolveColumns(sheet);
       const { nameToEmail, unresolved } = await crewEmails(sheet, [...body.lead, ...body.technicians], context);
+      // A name we can't turn into an email would be dropped from every ticked day, so write nothing at all.
+      if (unresolved.length) return { jsonBody: { saved: [], failed: items.map((i) => ({ jobId: i.jobId, reason: 'nothing was saved' })), unresolved, syncFailed: false } };
       const current = new Map(transformSheetToDispatch(sheet).jobs.map((j) => [j.id, j]));
       const rows = [], saved = [], failed = [];
       for (const i of items) {

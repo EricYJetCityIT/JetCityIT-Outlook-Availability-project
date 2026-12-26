@@ -6313,8 +6313,10 @@ function avqPut(s){
   if(!s||!s.name) return;
   const q=avqRead(), id=avqId(s), old=q[id];
   s.rev=avqRand(); s.editedAt=s.editedAt||Date.now();
+  const unsent=old&&old.need==='db'&&(old.err||old.late||Date.now()-old.editedAt>30000)?old:null;
   // "blind": the week had not loaded when this was edited, so the grid may not show what is really saved
-  q[id]={weekKey:s.weekKey,name:s.name,slots:s.slots.map(a=>[...a]),notes:(s.notes||[]).slice(),rev:s.rev,editedAt:s.editedAt,need:'db',blind:availCache.weekKey!==s.weekKey||!!(old&&old.blind&&old.need==='db')};
+  q[id]={weekKey:s.weekKey,name:s.name,slots:s.slots.map(a=>[...a]),notes:(s.notes||[]).slice(),rev:s.rev,editedAt:unsent?unsent.editedAt:s.editedAt,late:!!unsent,need:'db',blind:availCache.weekKey!==s.weekKey||!!(old&&old.blind&&old.need==='db')};
+  if(unsent&&unsent.status==='conflict'){ q[id].status='conflict'; q[id].err=true; } // only "Keep mine" clears it
   avqWrite(q);
 }
 function avqUpdate(s,fn){ const q=avqRead(), id=avqId(s), e=q[id]; if(!e||e.rev!==s.rev) return; if(fn(e)===false) delete q[id]; avqWrite(q); avqUI(); }
@@ -6339,6 +6341,14 @@ async function avqServerDoc(e){
   if(!res.ok) throw new Error('HTTP '+res.status);
   return res.json();
 }
+// One sender at a time, across tabs too: two of them would double the calendar entries.
+let avqChain=Promise.resolve();
+function avqLock(fn){
+  if(navigator.locks&&navigator.locks.request) return navigator.locks.request('jcit-av-send',fn);
+  return (avqChain=avqChain.then(fn,fn));
+}
+// Still the newest edit for that week and person? (another tab, or a later tap, may have dealt with it)
+function avqCurrent(s){ const e=avqRead()[avqId(s)]; return e&&e.rev===s.rev?e:null; }
 // Sends whatever is still waiting. manual = the person pressed Retry.
 async function avqFlush(manual){
   if(avqBusy||saveInFlight||!avqKey()||navigator.onLine===false) return;
@@ -6351,19 +6361,20 @@ async function avqFlush(manual){
       try{
         if(e.need==='cal'){
           if(!manual&&(e.calTries||0)>=3) continue;
-          const doc=await avqServerDoc(e); // push what is saved now, never an older copy
-          if(!doc.slots){ avqUpdate(e,()=>false); continue; }
-          saveInFlight=true;
-          try{ await pushToCalendar({weekKey:e.weekKey,name:e.name,slots:doc.slots.map(a=>new Set(a)),notes:[]}); }
-          finally{ saveInFlight=false; const next=saveQueue.shift(); if(next) runSave(true,next); }
-          avqUpdate(e,()=>false);
+          await avqLock(async function(){
+            if(!avqCurrent(e)) return;
+            const doc=await avqServerDoc(e); // push what is saved now, never an older copy
+            if(doc.slots&&avqCurrent(e)) await pushToCalendar({weekKey:e.weekKey,name:e.name,slots:doc.slots.map(a=>new Set(a)),notes:[]});
+            avqUpdate(e,()=>false);
+          });
         }else{
           if(e.blind&&!e.force){
             const doc=await avqServerDoc(e);
             const sig=a=>JSON.stringify(DAYS.map((_,i)=>[...((a&&a[i])||[])].sort((x,y)=>x-y)));
             if(doc.slots&&sig(doc.slots)!==sig(e.slots)){ avqUpdate(e,x=>{ x.status='conflict'; x.err=true; }); continue; }
           }
-          const s=avqSnap(e); s.replay=!e.force;
+          if(!avqCurrent(e)||avqBusyWith(e)) continue; // something newer happened while we looked
+          const s=avqSnap(e); s.replay=true;
           await runSave(true,s);
         }
       }catch(err){
@@ -6995,9 +7006,13 @@ async function runSave(isAuto,snap){
     btn.disabled=true;
     btn.innerHTML='<svg width="13" height="13" fill="none" viewBox="0 0 24 24" style="animation:spin .8s linear infinite"><path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg> Saving…';
   }
-  try{
+  try{ await avqLock(async function(){
+    const cur=avqCurrent(snap);
+    if(!cur) return;
+    if(cur.status==='conflict'){ showMsg('save-msg','Not sent: choose Keep mine or Use saved.','err'); avqUI(); return; }
+    const late=!cur.force&&(snap.replay||cur.late);
     try{
-      await setSlots(snap.name,snap.slots,snap.notes,snap.weekKey,snap.replay?{editAgeMs:Date.now()-snap.editedAt}:null);
+      await setSlots(snap.name,snap.slots,snap.notes,snap.weekKey,late?{editAgeMs:Date.now()-cur.editedAt}:null);
       updateDefaultBar(); // a saved week no longer counts as "filled in from your default"
     }catch(e){
       const st=e&&e.status;
@@ -7024,7 +7039,7 @@ async function runSave(isAuto,snap){
       avqLater();
       showMsg('save-msg',(isAuto?'✓ Auto-saved locally':'✓ Saved locally')+' — calendar sync failed: '+e.message,'err');
     }
-  }finally{
+  }); }finally{
     if(!isAuto){
       btn.disabled=false;
       btn.innerHTML='<svg width="13" height="13" fill="none" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg> Save';
@@ -9550,7 +9565,8 @@ const JCITDispatch=(function(){
       jcNotify('Crew saved on '+out.saved.length+' day'+(out.saved.length===1?'':'s')+(out.syncFailed?'. The board will catch up shortly.':'.'),{kind:'ok'});
       return true;
     }
-    m.problem=(un.length?'No email on file for: '+un.join(', ')+' — couldn’t add. ':'')+(bad.length?'Not saved — '+bad.join('; ')+'. ':'')+'Saved: '+(out.saved||[]).length+'.';
+    m.problem=un.length&&!(out.saved||[]).length ? 'Nothing was saved: no email on file for '+un.join(', ')+'. Try again in a minute, or take them off and save.'
+      : (bad.length?'Not saved — '+bad.join('; ')+'. ':'')+'Saved: '+(out.saved||[]).length+'.';
     return false;
   }
   function assignModal(id){
@@ -12648,13 +12664,13 @@ let crewCt=null, crewCtAt=0; // contact list, re-read after ten minutes (dropped
 function loadCrewContacts(){
   if(crewCt&&Date.now()-crewCtAt<600000) return crewCt;
   crewCtAt=Date.now();
-  crewCt=Promise.all([mgApi('/api/contacts'),JCITDispatch.rosterNames()]).then(function(r){ return {list:(r[0].staff||[]).concat(r[0].custom||[]),roster:r[1]||[]}; });
+  crewCt=Promise.all([mgApi('/api/contacts'),JCITDispatch.rosterNames()]).then(function(r){ return {list:(r[0].staff||[]).concat(r[0].custom||[]),others:(r[0].otherNames||[]).concat((r[0].hiddenStaff||[]).map(s=>s.name)),roster:r[1]||[]}; });
   crewCt.catch(function(){ crewCt=null; });
   return crewCt;
 }
 function dialNumber(p){ return String(p||'').split(/\s*(?:x|ext\.?)\s*\d+/i)[0].replace(/[^\d+]/g,''); }
 // The one phone number for a crew name, or '' when there is any doubt about whose it would be.
-function crewPhone(name,list,roster){
+function crewPhone(name,list,roster,others){
   const clean=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
   const key=JCITDispatch.normNameKey(name);
   if(!key||new Set(roster.filter(n=>JCITDispatch.normNameKey(n)===key).map(clean)).size>1) return '';
@@ -12663,7 +12679,10 @@ function crewPhone(name,list,roster){
   const words=clean(name).split(' ');
   if(!hit.length&&words.length>1){
     const second=words[1].replace(/\.$/,'');
-    hit=rows.filter(c=>{ const w=clean(c.name).split(' '); return JCITDispatch.normNameKey(c.name)===key&&[w[1],w[w.length-1]].some(x=>x&&x.startsWith(second)); });
+    const fits=n=>{ const w=clean(n).split(' '); return JCITDispatch.normNameKey(n)===key&&[w[1],w[w.length-1]].some(x=>x&&x.startsWith(second)); };
+    hit=rows.filter(c=>fits(c.name));
+    // "Jason M" could be someone who has no number listed: then we don't know whose button it would be
+    if(new Set(hit.map(c=>c.name).concat((others||[]).filter(fits)).map(clean)).size>1) hit=[];
   }
   const nums=new Map(hit.map(c=>[dialNumber(c.phone).slice(-10),dialNumber(c.phone)]));
   return nums.size===1?[...nums.values()][0]:'';
@@ -12675,7 +12694,7 @@ function fillCrewContacts(root){
   loadCrewContacts().then(function(c){
     root.querySelectorAll('[data-crewc]').forEach(function(el){
       const name=el.getAttribute('data-crewc'); if(isMe(name)) return;
-      const n=crewPhone(name,c.list,c.roster); if(!n) return;
+      const n=crewPhone(name,c.list,c.roster,c.others); if(!n) return;
       el.innerHTML=' <a class="crew-act" href="tel:'+n+'" aria-label="Call '+esc(name)+'">📞 Call</a> <a class="crew-act" href="sms:'+n+'" aria-label="Text '+esc(name)+'">💬 Text</a>';
     });
   }).catch(function(){});
@@ -13451,8 +13470,8 @@ function authSetStay(on){
 async function authSignOut(){
   if(!(await jcConfirm({title:'Sign out on this device?',yes:'Sign out',no:'Stay signed in'}))) return;
   try{ flushPendingSave(); for(let i=0;i<30&&saveInFlight;i++) await new Promise(r=>setTimeout(r,200)); }catch(_){}
-  const unsent=Object.values(avqRead()).filter(e=>e.need==='db').length;
-  if(unsent && !(await jcConfirm({title:'Availability changes haven’t been saved',body:'Signing out deletes what is waiting on this device.',yes:'Sign out anyway',no:'Stay signed in',danger:true}))) return;
+  const waiting=Object.values(avqRead()), notSaved=waiting.some(e=>e.need==='db');
+  if((waiting.length||saveInFlight) && !(await jcConfirm({title:notSaved?'Availability changes haven’t been saved':'The shared calendar isn’t updated yet',body:notSaved?'Signing out deletes what is waiting on this device.':'Your availability is saved, but signing out now leaves the shared calendar out of date until that week is saved again.',yes:'Sign out anyway',no:'Stay signed in',danger:true}))) return;
   // changes queued on this phone (job sheet ticks and photos) belong to this person: warn, then drop them so the next person
   // to sign in can't send them under their own name
   let queued=[]; try{ queued=await jsOutboxAll(); }catch(_){}
@@ -13519,9 +13538,11 @@ async function loadMyRole(tries){
       // The server is having a moment (e.g. 503 while it can't check the access lists): use the role we
       // knew and ask again shortly, so a first load with nothing cached still ends up with the right tabs.
       applyCachedRole(); loadMyRoleRetry(tries);
+      pktOfflineCard(true); pktOpenFromLink();
     }
   }catch(e){
     console.error('Failed to load role:',e);
+    pktOfflineCard(true); pktOpenFromLink(); // saved packets must be reachable even if the role never arrives
     // Couldn't reach the API (e.g. no signal): fall back to the role we saw
     // earlier this session, but only for the same signed-in account.
     applyCachedRole(); loadMyRoleRetry(tries);

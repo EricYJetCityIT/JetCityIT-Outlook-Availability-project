@@ -91,7 +91,11 @@ async function checkAssignmentMany({ dispatch, avail, jobIds, lead, technicians 
     if (!entriesByWeek.has(weekKey)) entriesByWeek.set(weekKey, await W.readWeekEntries(avail, weekKey, defaults));
   }
   const r = compareMany({ jobs, jobIds, lead, technicians, people, entriesByWeek });
-  return { found: true, warnings: r.warnings, travelChecked: false };
+  if (geo.enabled()) {
+    const budget = geo.newBudget({ calls: 20, ms: 6000 }); // shared by all the weeks
+    for (const w of r.weeks) await addTravel(dispatch, jobs, w.after, jobIds, r.warnings, budget);
+  }
+  return { found: true, warnings: r.warnings };
 }
 
 // Whole check, with the drive-time part: adds travel problems that involve THIS job for the added people.
@@ -109,19 +113,22 @@ async function checkAssignment({ dispatch, avail, jobId, lead, technicians }) {
   const r = compare({ jobs, jobId, lead, technicians, people, entries });
   if (!r) return { found: true, warnings: [] };
   const out = { found: true, weekKey: r.weekKey, thresholds: W.THRESHOLDS, travel: { enabled: geo.enabled(), partial: false }, warnings: r.warnings.map((w) => ({ ...w, issues: w.issues.slice() })) };
-  if (r.after && geo.enabled()) {
-    const addr = new Map(jobs.map((j) => [j.id, j.address || '']));
-    const travel = await geo.annotateTravel(dispatch, r.after, addr, geo.newBudget({ calls: 20, ms: 6000 })).catch(() => ({ enabled: true, partial: true }));
-    out.travel = travel;
-    for (const t of r.after.techs) t.days.forEach((d) => (d.travel || []).forEach((tr) => {
-      if (tr.status === 'ok' || (tr.from !== jobId && tr.to !== jobId)) return;
-      const label = `${new Date(`${d.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}: ${tr.driveMin} min drive from ${tr.fromProject || 'one job'} to ${tr.toProject || 'the next'}, ${Math.max(0, tr.gapMin)} min between them`;
-      let w = out.warnings.find((x) => x.name === t.name);
-      if (!w) { w = { name: t.name, issues: [], dayHours: d.hours, weekHours: t.totalHours }; out.warnings.push(w); }
-      w.issues.push({ kind: tr.status === 'late' ? 'late-travel' : 'tight-travel', label });
-    }));
-  }
+  if (r.after && geo.enabled()) out.travel = await addTravel(dispatch, jobs, r.after, [jobId], out.warnings, geo.newBudget({ calls: 20, ms: 6000 }));
   return out;
+}
+
+// Adds drives that don't fit, where one end is a job being changed.
+async function addTravel(dispatch, jobs, after, jobIds, warnings, budget) {
+  const addr = new Map(jobs.map((j) => [j.id, j.address || '']));
+  const travel = await geo.annotateTravel(dispatch, after, addr, budget).catch(() => ({ enabled: true, partial: true }));
+  for (const t of after.techs) t.days.forEach((d) => (d.travel || []).forEach((tr) => {
+    if (tr.status === 'ok' || (!jobIds.includes(tr.from) && !jobIds.includes(tr.to))) return;
+    const label = `${new Date(`${d.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}: ${tr.driveMin} min drive from ${tr.fromProject || 'one job'} to ${tr.toProject || 'the next'}, ${Math.max(0, tr.gapMin)} min between them`;
+    let w = warnings.find((x) => x.name === t.name);
+    if (!w) { w = { name: t.name, issues: [], dayHours: d.hours, weekHours: t.totalHours }; warnings.push(w); }
+    w.issues.push({ kind: tr.status === 'late' ? 'late-travel' : 'tight-travel', label });
+  }));
+  return travel;
 }
 
 module.exports = { compare, compareMany, checkAssignment, checkAssignmentMany, mondayOf, newIssues };

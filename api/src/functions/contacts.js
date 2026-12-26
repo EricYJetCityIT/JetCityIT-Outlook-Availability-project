@@ -58,15 +58,17 @@ async function readDoc() {
   }
 }
 
+let staffNoPhone = []; // names only: the page needs them to avoid matching a short name to the wrong person
 async function readStaff() {
   if (staffCache && Date.now() - staffCacheAt < STAFF_TTL_MS) return staffCache;
   const users = await listUsers();
   const out = [];
   const seen = {};
+  const noPhone = [];
   users.forEach((u) => {
     if (u.accountEnabled === false) return; // skip disabled accounts
     const phone = clean(u.mobilePhone || (Array.isArray(u.businessPhones) ? u.businessPhones[0] : ''), 40);
-    if (!phone) return; // this list is about phone numbers - skip people with none
+    if (!phone) { if (u.displayName) noPhone.push(clean(u.displayName, 80)); return; } // this list is about phone numbers
     const email = clean(u.mail || u.userPrincipalName, 120);
     const key = (email || u.displayName || '').toLowerCase();
     if (!key || seen[key]) return;
@@ -75,6 +77,7 @@ async function readStaff() {
   });
   out.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
   staffCache = out;
+  staffNoPhone = noPhone;
   staffCacheAt = Date.now();
   return out;
 }
@@ -101,7 +104,7 @@ app.http('contacts', {
         const staff = allStaff.filter((s) => !hiddenSet.has(s.key));
         // Hidden-but-still-in-Entra people, so an editor can restore them.
         const hiddenStaff = allStaff.filter((s) => hiddenSet.has(s.key)).map((s) => ({ name: s.name, key: s.key }));
-        return { jsonBody: { staff, custom: doc.contacts, hiddenStaff, canEdit: !!(user && user.isEditor) } };
+        return { jsonBody: { staff, custom: doc.contacts, hiddenStaff, otherNames: staffNoPhone, canEdit: !!(user && user.isEditor) } };
       }
 
       // PUT (editors only) — may replace the curated list and/or hide/unhide a
