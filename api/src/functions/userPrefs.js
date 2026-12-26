@@ -8,7 +8,7 @@ const { normNameKey } = require('../lib/nameKey');
 // and last initial must not share one record), so a person only ever reads or changes THEIR OWN. Nothing here is
 // anyone else's, so nothing here is editor-only. The values are fixed choices from a short list; anything else is
 // refused, so the document can never hold free text.
-//   'userprefs:<sign-in address>' = { toKey, prefs: { availTouch, availSens, availRows, mapApp }, updatedAt }
+//   'userprefs:<sign-in address>' = { toKey, prefs: { availTouch, availSens, availRows, mapApp, decor }, updatedAt }
 const CONTAINER_ID = 'dispatch';
 const PREFIX = 'userprefs:';
 const CHOICES = {
@@ -16,9 +16,10 @@ const CHOICES = {
   availSens: ['sensitive', 'normal', 'careful'],       // how far a finger may move and still count as a tap
   availRows: ['standard', 'comfortable', 'large'],     // size of the time slots
   mapApp: ['auto', 'apple', 'google'],                  // which maps app an address opens in (auto = Apple on an iPhone or iPad, else Google)
+  decor: ['on', 'off'],                                 // holiday decorations for this person
 };
 const NAMES = Object.keys(CHOICES);
-const DEFAULTS = { availTouch: 'tap', availSens: 'normal', availRows: 'standard', mapApp: 'auto' };
+const DEFAULTS = { availTouch: 'tap', availSens: 'normal', availRows: 'standard', mapApp: 'auto', decor: 'on' };
 
 // The sign-in address when there is one (stable and unique); the name key only as a fallback.
 const keyOf = (user) => String((user && user.upn) || '').trim().toLowerCase() || normNameKey(user && user.name);
@@ -30,7 +31,7 @@ function clean(prefs) {
 }
 
 // GET /api/prefs  -> { prefs }
-// PUT /api/prefs  { availTouch?, availSens?, availRows?, mapApp? }  -> { ok, prefs }   (only the fields sent change)
+// PUT /api/prefs  { availTouch?, availSens?, availRows?, mapApp?, decor? }  -> { ok, prefs }   (only the fields sent change)
 app.http('userPrefs', {
   methods: ['GET', 'PUT'],
   authLevel: 'anonymous',

@@ -639,6 +639,20 @@ input[type=text]::placeholder{color:var(--text3)}
 .mgr-sub-tabs{max-width:100%;overflow-x:auto}
 .mgr-sub-tab{flex:none;white-space:nowrap;padding:6px 16px;border-radius:6px;border:none;background:transparent;font-size:12px;font-weight:500;cursor:pointer;color:var(--text3);font-family:inherit;transition:background .12s,color .12s}
 .mgr-sub-tab.active{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
+.th-note{font-size:13px;color:var(--text2);margin:0 0 12px;max-width:75ch}
+.th-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-bottom:14px}
+.th-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;display:flex;flex-direction:column}
+.th-art{height:84px;border-bottom:1px solid var(--border)}
+.th-body{padding:12px 14px 14px}
+.th-body h3{font-size:15px;margin:0 0 2px}
+.th-body p{font-size:12px;color:var(--text3);margin:0 0 8px}
+.th-tag{display:inline-block;font-size:11px;font-weight:600;border:1px solid var(--border);border-radius:20px;padding:2px 8px;margin:0 6px 8px 0;color:var(--text2)}
+.th-tag.on{background:var(--green-light);color:var(--green-dark);border-color:transparent}
+.th-dates{display:flex;gap:8px;margin-bottom:10px}
+.th-dates label{flex:1;font-size:11px;color:var(--text3);display:flex;flex-direction:column;gap:3px;min-width:0}
+.th-dates input{font-family:inherit;font-size:12px;padding:5px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);min-width:0;width:100%}
+.th-btns{display:flex;gap:8px;flex-wrap:wrap}
+#th-bar{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:8000;display:flex;gap:10px;align-items:center;background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:0 8px 30px rgba(0,0,0,.3);border-radius:30px;padding:8px 10px 8px 16px;font-size:13px;width:max-content;max-width:calc(100% - 24px)}
 
 /* ── Empty ── */
 .empty{text-align:center;padding:56px 24px;color:var(--text3)}
@@ -1470,7 +1484,7 @@ if('serviceWorker' in navigator){
   }catch(e){}
 })();
 </script>
-<!-- Temporary Christmas theme (through 30 Dec 2026): these two lines, holiday.css and holiday.js -->
+<!-- Site themes (Manager view > Themes): holiday.css and holiday.js -->
 <link rel="stylesheet" href="/holiday.css"/>
 <script src="/holiday.js"></script>
 </head>
@@ -1563,6 +1577,14 @@ if('serviceWorker' in navigator){
           <span class="zoom-val" id="zoom-val">100%</span>
           <button id="zoom-in" onclick="changeZoom(1)" aria-label="Zoom in">+</button>
         </div>
+      </div>
+      <div class="settings-row">
+        <h4>Holiday decorations</h4>
+        <div class="seg" id="pref-decor">
+          <button data-v="on" onclick="uprefSet('decor','on')">On</button>
+          <button data-v="off" onclick="uprefSet('decor','off')">Off</button>
+        </div>
+        <p class="pref-help">Off keeps the original look for you, whatever theme the site is wearing.</p>
       </div>
       <div class="settings-row">
         <h4>Maps app</h4>
@@ -6447,8 +6469,8 @@ function setDayNote(i,v){ techNotes[i]=String(v||'').slice(0,200); scheduleAutoS
 // availTouch: how a touch marks a time slot (tap = on release, double = two taps, hold = press and hold then drag,
 // lock = the grid is scroll-only until "Edit times" is pressed). availSens: how far a finger may move and still be a
 // tap. availRows: slot size. Server: api/src/functions/userPrefs.js. The device keeps a copy so the page starts right.
-const UPREF_DEFAULT={availTouch:'tap',availSens:'normal',availRows:'standard',mapApp:'auto'};
-const UPREF_CHOICES={availTouch:['tap','double','hold','lock'],availSens:['sensitive','normal','careful'],availRows:['standard','comfortable','large'],mapApp:['auto','apple','google']};
+const UPREF_DEFAULT={availTouch:'tap',availSens:'normal',availRows:'standard',mapApp:'auto',decor:'on'};
+const UPREF_CHOICES={availTouch:['tap','double','hold','lock'],availSens:['sensitive','normal','careful'],availRows:['standard','comfortable','large'],mapApp:['auto','apple','google'],decor:['on','off']};
 const UPREF_HELP={tap:'Tap a time to mark it. Scrolling never marks anything.',double:'Tap a time twice to mark it. Single taps and scrolling do nothing. Double-tap a day to mark all of it.',hold:'Press and hold a time, then drag to mark more. A quick swipe just scrolls. Double-tap a day to mark all of it.',lock:'The grid is locked so scrolling cannot change it. Press Edit times to change it.'};
 const uprefs=Object.assign({},UPREF_DEFAULT);
 let uprefStarted=false, uprefTimer=0, uprefDirty={}, uprefTouched={}, uprefFails=0, uprefRetryTimer=0;
@@ -6458,11 +6480,12 @@ function uprefStoreDirty(){ try{ if(Object.keys(uprefDirty).length) localStorage
 function uprefMsg(t){ const el=document.getElementById('pref-msg'); if(!el) return; el.textContent=t||''; el.hidden=!t; }
 function uprefApply(){
   document.body.setAttribute('data-rows',uprefs.availRows);
-  [['pref-touch','availTouch'],['pref-sens','availSens'],['pref-rows','availRows'],['pref-map','mapApp']].forEach(function(p){
+  [['pref-touch','availTouch'],['pref-sens','availSens'],['pref-rows','availRows'],['pref-map','mapApp'],['pref-decor','decor']].forEach(function(p){
     const el=document.getElementById(p[0]); if(!el) return;
     el.querySelectorAll('button').forEach(function(b){ const on=b.getAttribute('data-v')===uprefs[p[1]]; b.classList.toggle('active',on); b.setAttribute('aria-pressed',on?'true':'false'); });
   });
   const h=document.getElementById('pref-touch-help'); if(h) h.textContent=UPREF_HELP[uprefs.availTouch]||'';
+  if(uprefStarted&&window.JCTheme) JCTheme.setOff(uprefs.decor==='off'); // only once this person's own choice has been read
   if(uprefs.availTouch!=='lock') avEditing=false;
   avSyncEditBar();
 }
@@ -7495,6 +7518,116 @@ function setCrewMode(m){
   renderCrewView();
 }
 
+// ── Themes (Manager view > Themes; see holiday.js and api/src/functions/theme.js) ─────────────────────────────
+const THEME_LIST=[
+  {id:'original',name:'Original',blurb:'The everyday look, no decorations.',art:'linear-gradient(180deg,#fff 0 30%,#f7f8fa 30%)'},
+  {id:'christmas',name:'Christmas',blurb:'Green wrap, garland with lights and bows, Santa hat.',art:'radial-gradient(circle at 20% 34%,#ffcf5c 0 5px,transparent 6px),radial-gradient(circle at 50% 40%,#e63946 0 5px,transparent 6px),radial-gradient(circle at 80% 34%,#fff 0 5px,transparent 6px),linear-gradient(180deg,#14452f 0 45%,#fffaf0 45%)'},
+  {id:'newyear',name:'New Year',blurb:'Fireworks over the Seattle skyline, party hat.',art:'radial-gradient(circle at 22% 26%,#ff6fae 0 6px,transparent 7px),radial-gradient(circle at 76% 22%,#5bd1ff 0 6px,transparent 7px),linear-gradient(#060a1c,#060a1c) 50% 62%/3px 30px no-repeat,linear-gradient(180deg,#0b1233 0 62%,#060a1c 62% 72%,#fbfbff 72%)'}
+];
+const th={available:['original','christmas','newyear'],info:null,loaded:false,saving:false,msg:'',err:'',loadErr:'',dates:{},at:0,started:false};
+function thName(id){ const t=THEME_LIST.find(function(x){ return x.id===id; }); return t?t.name:id; }
+async function thFetch(method,body){
+  const token=await (method==='GET'?getApiTokenSilent():getApiToken());
+  const res=await fetch('/api/theme',{method:method,headers:Object.assign({'X-Jetcity-Authorization':'Bearer '+token},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});
+  let d=null; try{ d=await res.json(); }catch(_){}
+  if(!res.ok||!d||!d.theme) throw new Error((d&&d.error)||('Request failed ('+res.status+')'));
+  return d;
+}
+function thTake(d){
+  if(Array.isArray(d.available)) th.available=d.available;
+  th.info=d; th.loaded=true; th.at=Date.now();
+  if(window.JCTheme) JCTheme.set(d);
+}
+// Reads the site's theme after sign-in and again when the page comes back into view (at most every 5 minutes).
+async function thRefresh(){
+  try{ const n=th.saves||0; const d=await thFetch('GET'); if((th.saves||0)===n) thTake(d); th.loadErr=''; }
+  catch(e){ th.loadErr=String((e&&e.message)||e).slice(0,160); } // offline: the look kept on this device stays
+  thPaint(); // does nothing unless the Themes tab is open
+}
+function themeStart(){
+  if(th.started) return; th.started=true; thRefresh();
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden&&Date.now()-th.at>5*60*1000) thRefresh(); });
+}
+function thShow(){ thPaint(); th.err=''; th.msg=''; thRefresh(); }
+function thPaint(){
+  const root=document.getElementById('th-root'); if(!root||!window.JCTheme) return;
+  const cfg=JCTheme.config(), live=JCTheme.live(), prev=JCTheme.previewing();
+  const day=function(d){ return d?new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):''; };
+  const today=JCTheme.today();
+  const cards=THEME_LIST.map(function(t){
+    const ready=th.available.indexOf(t.id)>=0, applied=cfg.theme===t.id, saved=thSaved(t.id);
+    const later=cfg.upcoming.find(function(u){ return u.theme===t.id&&u.start>today; });
+    let status='';
+    if(live===t.id) status='<span class="th-tag on">Showing now'+(saved.end?' until '+esc(day(saved.end)):'')+'</span>';
+    else if(applied&&cfg.start&&today<cfg.start) status='<span class="th-tag">Starts '+esc(day(cfg.start))+'</span>';
+    else if(applied&&cfg.end&&today>cfg.end) status='<span class="th-tag">Ended '+esc(day(cfg.end))+'</span>';
+    if(later) status+='<span class="th-tag">Starts '+esc(day(later.start))+(later.end?', ends '+esc(day(later.end)):'')+'</span>';
+    if(!ready) status+='<span class="th-tag">Waiting for approval</span>';
+    const d=th.dates[t.id]||saved;
+    const dates=(t.id==='original'||!ready)?'':'<div class="th-dates"><label>Start<input type="date" id="th-start-'+t.id+'" value="'+esc(d.start||'')+'" onchange="thDate(\''+t.id+'\')"></label><label>End<input type="date" id="th-end-'+t.id+'" value="'+esc(d.end||'')+'" onchange="thDate(\''+t.id+'\')"></label></div>';
+    return '<div class="th-card"><div class="th-art" style="background:'+t.art+'"></div><div class="th-body"><h3>'+esc(t.name)+'</h3><p>'+esc(t.blurb)+'</p>'+status+dates+
+      '<div class="th-btns"><button type="button" class="btn btn-sm" onclick="thPreview(\''+t.id+'\')"'+(prev===t.id?' disabled':'')+'>'+(prev===t.id?'Previewing':'Preview')+'</button>'+
+      (later?'<button type="button" class="btn btn-sm" onclick="thCancel(\''+t.id+'\')"'+(th.saving?' disabled':'')+'>Cancel scheduled date</button>':'')+
+      (ready?'<button type="button" class="btn btn-sm btn-primary" onclick="thApply(\''+t.id+'\')"'+(th.saving||!th.loaded?' disabled':'')+'>Apply to everyone</button>':'')+'</div></div></div>';
+  }).join('');
+  const who=th.info&&th.info.updatedBy?'<p class="th-note">Last changed by '+esc(th.info.updatedBy)+(th.info.updatedAt?' on '+esc(new Date(th.info.updatedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})):'')+'.</p>':'';
+  root.innerHTML='<p class="th-note">Preview shows a theme on your screen only. Apply changes it for everyone, the next time they open the site or come back to it. With dates, it turns on and off by itself; leave them empty to keep it until you change it. A theme with a later start date is saved on its own and takes over on that date; when it ends, the theme applied before it returns if its dates still allow. Anyone can switch decorations off for themselves in the ⚙ menu.</p>'+
+    (th.err?'<div class="fm-banner fm-warn" role="alert">'+esc(th.err)+'</div>':'')+(th.msg?'<div class="fm-banner" role="status">'+esc(th.msg)+'</div>':'')+
+    (th.loadErr?'<div class="fm-banner fm-warn" role="alert">Could not read the current theme: '+esc(th.loadErr)+' <button type="button" class="btn btn-sm" onclick="thShow()">Try again</button></div>':(!th.loaded?'<p class="th-note">Checking the current theme…</p>':''))+'<div class="th-grid">'+cards+'</div>'+who;
+}
+// the dates to show on a theme's card: what is in effect if it is this theme, else its later date, else what was applied
+function thSaved(id){
+  const cfg=JCTheme.config(), today=JCTheme.today(), now=function(c){ return (!c.start||today>=c.start)&&(!c.end||today<=c.end); };
+  let eff=null; cfg.upcoming.forEach(function(u){ if(now(u)&&(!eff||u.start>eff.start)) eff=u; });
+  if(!eff&&now(cfg)) eff=cfg;
+  if(eff&&eff.theme===id) return eff;
+  const later=cfg.upcoming.find(function(u){ return u.theme===id&&u.start>today; });
+  return later||(cfg.theme===id?cfg:{start:'',end:''});
+}
+async function thCancel(id){
+  if(th.saving) return;
+  th.err=''; th.msg=''; th.saving=true; thPaint();
+  try{
+    const r=await thFetch('PUT',{cancel:id});
+    th.saves=(th.saves||0)+1; delete th.dates[id]; thTake(r);
+    th.msg='The scheduled date for '+thName(id)+' is cancelled.';
+  }catch(e){ th.err='Could not cancel it: '+String((e&&e.message)||e).slice(0,160); }
+  th.saving=false; thPaint();
+}
+function thDate(id){
+  const a=document.getElementById('th-start-'+id), b=document.getElementById('th-end-'+id);
+  th.dates[id]={start:a?a.value:'',end:b?b.value:''};
+}
+async function thApply(id){
+  if(th.saving) return;
+  const d=th.dates[id]||thSaved(id);
+  th.err=''; th.msg='';
+  if(d.start&&d.end&&d.end<d.start){ th.err='The end date is before the start date.'; thPaint(); return; }
+  th.saving=true; thPaint();
+  try{
+    const r=await thFetch('PUT',{theme:id,start:d.start||'',end:d.end||''});
+    th.saves=(th.saves||0)+1; delete th.dates[id]; thTake(r); thStop(true);
+    const t=JCTheme.today(), day=function(d){ return new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}); };
+    const ahead=(r.upcoming||[]).filter(function(u){ return u.start>t; });
+    const mine=ahead.find(function(u){ return u.theme===id; });
+    if(mine) th.msg=thName(id)+' is saved and turns on by itself on '+day(mine.start)+'. Until then the site stays as it is.';
+    else th.msg=(JCTheme.live()===id?thName(id)+' is now on for everyone.':thName(id)+' is saved, but those dates do not include today.')+ahead.map(function(u){ return ' '+thName(u.theme)+' still takes over on '+day(u.start)+'.'; }).join('');
+  }catch(e){ th.err='Could not change the theme: '+String((e&&e.message)||e).slice(0,160); }
+  th.saving=false; thPaint();
+}
+function thPreview(id){
+  JCTheme.preview(id);
+  let bar=document.getElementById('th-bar');
+  if(!bar){ bar=document.createElement('div'); bar.id='th-bar'; bar.setAttribute('role','status'); document.body.appendChild(bar); }
+  bar.innerHTML='<span>Previewing <b>'+esc(thName(id))+'</b>. Only you see this.</span> <button type="button" class="btn btn-sm" onclick="thStop()">Stop preview</button>';
+  thPaint();
+}
+function thStop(quiet){
+  JCTheme.preview('');
+  const bar=document.getElementById('th-bar'); if(bar) bar.remove();
+  if(!quiet) thPaint();
+}
+
 function mgrSubTabsHtml(){
   return `<div class="mgr-sub-tabs">
       <button class="mgr-sub-tab ${mgrMode==='individual'?'active':''}" onclick="setMgrMode('individual')">Individual</button>
@@ -7508,7 +7641,8 @@ function mgrSubTabsHtml(){
       <button class="mgr-sub-tab ${mgrMode==='feedback'?'active':''}" onclick="setMgrMode('feedback')">Feedback${fbBadgeHtml()}</button>
       <button class="mgr-sub-tab ${mgrMode==='swaps'?'active':''}" onclick="setMgrMode('swaps')">Swaps${swBadgeHtml()}</button>
       <button class="mgr-sub-tab ${mgrMode==='problems'?'active':''}" onclick="setMgrMode('problems')">Problems</button>`:''}${currentUserIsAccessAdmin?`
-      <button class="mgr-sub-tab ${mgrMode==='access'?'active':''}" onclick="setMgrMode('access')">Access</button>`:''}
+      <button class="mgr-sub-tab ${mgrMode==='access'?'active':''}" onclick="setMgrMode('access')">Access</button>`:''}${currentUserIsEditor?`
+      <button class="mgr-sub-tab ${mgrMode==='themes'?'active':''}" onclick="setMgrMode('themes')">Themes</button>`:''}
     </div>`;
 }
 
@@ -7519,6 +7653,7 @@ async function renderManager(){
   if(mgrMode==='problems'&&!currentUserIsEditor) mgrMode='dispatch';
   if((mgrMode==='workload'||mgrMode==='capacity'||mgrMode==='staffing'||mgrMode==='badges')&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='access'&&!currentUserIsAccessAdmin) mgrMode='dispatch'; // Azure editors only
+  if(mgrMode==='themes'&&!currentUserIsEditor) mgrMode='dispatch';
   await ensureAvailabilityLoaded(selectedWeekKey);
   let names=getNames();
   const el=document.getElementById('mgr-content');
@@ -7543,6 +7678,13 @@ async function renderManager(){
     subLbl.textContent='Who has access';
     el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="acc-root"></div><div id="acc-live" class="acc-live" role="status" aria-live="polite"></div>`;
     accShow();
+    return;
+  }
+
+  if(mgrMode==='themes'){
+    subLbl.textContent='Themes · how the site looks';
+    el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="th-root"></div>`;
+    thShow();
     return;
   }
 
@@ -11840,6 +11982,10 @@ function tourSteps(){
 // Add a new entry at the TOP of this list with each release. People who have never seen the welcome tour don't get it
 // (the tour is their introduction); everyone else sees only the releases newer than the last one they dismissed.
 const WHATS_NEW=[
+  {id:'2026-12-26',date:'Dec 26',items:[
+    {t:'Holiday decorations. The site can wear a theme for a holiday. If you would rather not see it, turn "Holiday decorations" off in the ⚙ menu.'},
+    {t:'Editors: Manager view → Themes previews a theme and applies it to everyone, with optional start and end dates.'},
+  ]},
   {id:'2026-12-18',date:'Dec 18',items:[
     {t:'Maps. Every address is a link that opens in Apple Maps or Google Maps. Choose which in the ⚙ menu (Auto picks Apple on an iPhone or iPad).'},
     {t:'ETA. Open a job and tap "ETA from here" to see how long the drive is from where you are now. Your location is used once and never saved.'}]},
@@ -13022,6 +13168,7 @@ function applyMyRole(me){
   pushOnOpen();     // the installed app asks about phone notifications once; everyone else is left alone
   ntOpenFromLink(); // a tapped push opens the bell
   uprefStart();     // this person's saved preferences (phone touch behaviour, slot size)
+  themeStart();     // the site's current theme (Manager view > Themes)
   mwStart();        // "My week" on the availability tab
   tipsStart();      // first-visit tips and the welcome tour
   // Read-only users get `is-viewer` (write controls hide); editors get
