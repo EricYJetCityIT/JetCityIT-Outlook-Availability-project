@@ -1466,6 +1466,15 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 .dp-tech-btn.dp-on{background:#E6F1FB;border-color:#185FA5;color:#185FA5}
 #av-unsent{position:fixed;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top,0px));z-index:900;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px 12px;border-radius:10px;border:1px solid #d9822b;background:#fff4e5;color:#6b3d00;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
 @media print{#av-unsent{display:none}}
+.crew-act{display:inline-block;font-size:12px;font-weight:600;text-decoration:none;color:var(--green,#16A37F);border:1px solid currentColor;border-radius:14px;padding:2px 9px;margin:2px 0 2px 4px;white-space:nowrap}
+.crew-one{display:inline-block}
+.miss-box{border:1px solid #d9822b;border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:13px}
+.miss-box summary{cursor:pointer;font-weight:700}
+.miss-none{border-color:var(--green,#16A37F)}
+.miss-list{max-height:360px;overflow:auto;margin-top:8px}
+.miss-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid rgba(128,128,128,.25)}
+.miss-what{flex:1 1 200px;min-width:0}.miss-what span{display:block;opacity:.75;font-size:12px}
+@media print{.crew-act,.miss-box{display:none}}
 </style>
 <script src="/vendor/msal-browser-2.38.3.min.js" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
 <script src="/tmobile-report.js"></script>
@@ -8984,6 +8993,21 @@ const JCITDispatch=(function(){
     if(scheduleUnavailable()) return scheduleNoticeHtml();
     return scheduleNoticeHtml()+reportsViewBodyHtml();
   }
+  // Past jobs from the last 30 days with no daily report, whatever week is on screen.
+  let missingOpen=false;
+  function stillMissingHtml(){
+    if(scheduleUnavailable()) return '';
+    const now=new Date(), back=new Date(now); back.setDate(back.getDate()-30);
+    const from=toISO(back), today=toISO(now);
+    const list=state.jobs.filter(j=>!j.cancelled&&j.status!=='Postponed'&&!j.reportReceived&&j.date>=from&&j.date<today).sort((a,b)=>b.date.localeCompare(a.date));
+    if(!list.length) return '<div class="miss-box miss-none">✓ Every past job from the last 30 days has its daily report.</div>';
+    return '<details class="miss-box"'+(missingOpen?' open':'')+' ontoggle="JCITDispatch.missingToggled(this.open)"><summary>Still missing: '+list.length+' daily report'+(list.length===1?'':'s')+' from the last 30 days</summary><div class="miss-list">'
+      +list.map(j=>'<div class="miss-row"><div class="miss-what"><b>'+esc(j.project||'(no name)')+'</b><span>'+esc(shortDayLabel(j.date))+' · '+esc(crewOf(j).map(c=>c.name).join(', ')||'no crew')+'</span></div>'
+        +'<button class="btn btn-sm btn-ghost" data-dpact="detail" data-id="'+esc(j.id)+'">Open</button>'
+        +'<a class="btn btn-sm btn-ghost" href="'+esc(reportFormUrl(j))+'" target="_blank" rel="noopener">Daily report</a>'
+        +'<button class="btn btn-sm js-editor-only" data-dpact="report-received" data-received="1" data-id="'+esc(j.id)+'">Mark received</button></div>').join('')
+      +'</div></details>';
+  }
   function reportsViewBodyHtml(){
     const dates=weekDates();
     const weekJobs=dates.reduce((acc,d)=>acc.concat(jobsForDate(toISO(d))),[]).filter(j=>!j.cancelled);
@@ -9002,7 +9026,7 @@ const JCITDispatch=(function(){
           </div>
         </div>`
       : `<div style="color:var(--text3);font-size:14px;padding:8px 0 16px">No jobs scheduled this week.</div>`;
-    return summary+boardHtml(false,'report');
+    return summary+stillMissingHtml()+boardHtml(false,'report');
   }
   async function fetchReport(jobId){
     const token=await getApiToken();
@@ -9527,7 +9551,7 @@ const JCITDispatch=(function(){
     const isDispatch=isManagerView&&mgrMode==='dispatch';
     const isReports=isManagerView&&mgrMode==='reports';
     const crew=crewOf(j);
-    const crewLine=crew.length?crew.map(c=>esc(c.name)+(c.lead?' (lead)':'')).join(', '):'Unassigned';
+    const crewLine=crew.length?crew.map(c=>'<span class="crew-one">'+esc(c.name)+(c.lead?' (lead)':'')+'<span data-crewc="'+esc(c.name)+'"></span></span>').join(', '):'Unassigned';
     const mapUrl=mapsUrl(mapQuery(j.address)||j.project);
     const reportUrl=reportFormUrl(j);
     return overlay(j.project,
@@ -9539,7 +9563,7 @@ const JCITDispatch=(function(){
         return `<div class="dp-wk-job-line">📊 ${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name||'Smartsheet')} ↗</a>`:esc(s.name||'Smartsheet')}${es.fromPlan?' <span style="color:var(--text3);font-size:12px">(from project plan)</span>':''}</div>`; })()}
       <div class="dp-wk-job-line">👥 ${crewLine}</div>
       ${(currentUserIsEditor&&!j.cancelled)?`<div class="dp-wk-job-line">📌 <label for="dp-status" style="margin-right:6px">Status</label><select id="dp-status" data-id="${j.id}" style="width:auto"><option value=""${j.status?'':' selected'}>Scheduled</option>${['In Progress','Complete','Postponed'].map(x=>`<option${x===j.status?' selected':''}>${x}</option>`).join('')}</select> <span id="dp-status-msg" style="font-size:12px;color:var(--text3)"></span></div>`:''}
-      ${j.poc?`<div class="dp-wk-job-line">☎ ${phoneLink(j.poc)}</div>`:''}
+      ${j.poc?`<div class="dp-wk-job-line">☎ ${phoneLink(j.poc)} ${j.cancelled?'':lateTextHtml(j.poc,j.project,j.date,crew.map(c=>c.name))}</div>`:''}
       ${isManagerView
         ? `<div class="dp-notes-edit-wrap">
             <label class="dp-fld" style="margin:0 0 4px">📝 Notes <span style="font-weight:400;color:var(--text3)">· synced to Smartsheet</span></label>
@@ -9561,7 +9585,7 @@ const JCITDispatch=(function(){
     else if(modal.type==='assign') root.innerHTML=assignModal(modal.id);
     else if(modal.type==='roster') root.innerHTML=rosterModal();
     else if(modal.type==='data') root.innerHTML=dataModal();
-    else if(modal.type==='detail'){ root.innerHTML=detailModal(modal.job); }
+    else if(modal.type==='detail'){ root.innerHTML=detailModal(modal.job); fillCrewContacts(root); }
     else if(modal.type==='swapask') root.innerHTML=swapAskModal(modal);
     else if(modal.type==='confirmdelete') root.innerHTML=confirmDeleteModal(modal.job);
   }
@@ -10056,7 +10080,7 @@ const JCITDispatch=(function(){
     }));
   }
 
-  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch, openJob: openJobDetail, searchAll: searchAllJobs, rosterNames: rosterNames, planningJobs: planningJobs, mapQuery: mapQuery, isOnlineLocation: isOnlineLocation };
+  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch, openJob: openJobDetail, missingToggled: function(o){ missingOpen=o; }, searchAll: searchAllJobs, rosterNames: rosterNames, normNameKey: normNameKey, planningJobs: planningJobs, mapQuery: mapQuery, isOnlineLocation: isOnlineLocation };
 })();
 
 async function renderCrewView(){
@@ -12468,6 +12492,51 @@ function pktTel(s){ return esc(String(s==null?'':s)).replace(/(\+?1[\s.\-]?)?\(?
 function pktDate(iso){ const d=new Date(iso+'T12:00:00'); return d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}); }
 function pktFloors(label,list){ return (list&&list.length)?'<div><b style="font-weight:600">'+esc(label)+':</b> '+list.map(function(r){ return esc(r.floor)+(r.hc?' ('+r.hc+')':''); }).join(', ')+'</div>':''; }
 function pktRow(label,html){ return html?'<div class="pkt-row"><b>'+esc(label)+'</b><div>'+html+'</div></div>':''; }
+// ── Call / Text a crew mate, and a ready "running late" text ─────────────────
+let crewCt=null, crewCtAt=0; // contact list, re-read after ten minutes (dropped when it is edited)
+function loadCrewContacts(){
+  if(crewCt&&Date.now()-crewCtAt<600000) return crewCt;
+  crewCtAt=Date.now();
+  crewCt=Promise.all([mgApi('/api/contacts'),JCITDispatch.rosterNames()]).then(function(r){ return {list:(r[0].staff||[]).concat(r[0].custom||[]),roster:r[1]||[]}; });
+  crewCt.catch(function(){ crewCt=null; });
+  return crewCt;
+}
+function dialNumber(p){ return String(p||'').split(/\s*(?:x|ext\.?)\s*\d+/i)[0].replace(/[^\d+]/g,''); }
+// The one phone number for a crew name, or '' when there is any doubt about whose it would be.
+function crewPhone(name,list,roster){
+  const clean=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
+  const key=JCITDispatch.normNameKey(name);
+  if(!key||new Set(roster.filter(n=>JCITDispatch.normNameKey(n)===key).map(clean)).size>1) return '';
+  const rows=list.filter(c=>dialNumber(c.phone).length>=7);
+  let hit=rows.filter(c=>clean(c.name)===clean(name));
+  const words=clean(name).split(' ');
+  if(!hit.length&&words.length>1){
+    const second=words[1].replace(/\.$/,'');
+    hit=rows.filter(c=>{ const w=clean(c.name).split(' '); return JCITDispatch.normNameKey(c.name)===key&&[w[1],w[w.length-1]].some(x=>x&&x.startsWith(second)); });
+  }
+  const nums=new Map(hit.map(c=>[dialNumber(c.phone).slice(-10),dialNumber(c.phone)]));
+  return nums.size===1?[...nums.values()][0]:'';
+}
+function isMe(name){ return !!currentUserName&&JCITDispatch.normNameKey(name)===JCITDispatch.normNameKey(currentUserName); }
+// Adds Call and Text beside each [data-crewc] name once the contacts arrive; names stay plain if they don't.
+function fillCrewContacts(root){
+  if(!root||!root.querySelector('[data-crewc]')) return;
+  loadCrewContacts().then(function(c){
+    root.querySelectorAll('[data-crewc]').forEach(function(el){
+      const name=el.getAttribute('data-crewc'); if(isMe(name)) return;
+      const n=crewPhone(name,c.list,c.roster); if(!n) return;
+      el.innerHTML=' <a class="crew-act" href="tel:'+n+'" aria-label="Call '+esc(name)+'">📞 Call</a> <a class="crew-act" href="sms:'+n+'" aria-label="Text '+esc(name)+'">💬 Text</a>';
+    });
+  }).catch(function(){});
+}
+// For today's job, when the person looking is on it: a text to the site contact with the message typed in.
+function lateTextHtml(poc,project,date,crewNames){
+  if(!poc||date!==etaToday()||!crewNames.some(isMe)) return '';
+  const nums=String(poc).match(/(\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}/g)||[];
+  const sep=/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent||'')?'&':'?';
+  const body=encodeURIComponent('Hi, this is '+currentUserName.split(' ')[0]+' with Jet City IT. I\'m running late for '+(project||'today\'s job')+' and wanted to let you know.');
+  return nums.map(function(x){ return '<a class="crew-act" href="sms:'+dialNumber(x)+sep+'body='+body+'">⏱ Text "running late"'+(nums.length>1?' ('+esc(x.trim())+')':'')+'</a>'; }).join(' ');
+}
 function pktJobHtml(c){
   const pl=c.plan, addr=c.address, online=addr&&JCITDispatch.isOnlineLocation(addr);
   const time=(c.startTime||'Time not set')+(c.endLabel?' – '+c.endLabel:'');
@@ -12479,11 +12548,11 @@ function pktJobHtml(c){
       +((!online&&/\d/.test(addr))?'<div class="pkt-acts pkt-noprint"><button class="btn btn-sm" data-addr="'+esc(JCITDispatch.mapQuery(addr)||addr)+'" onclick="openParkingList(this.getAttribute(\'data-addr\'))">🅿️ Parking</button></div>':'')+etaRowHtml(c.id,addr,c.date,false,true));
   } else h+=pktRow('Where','<span class="pkt-meta">No address on the job yet</span>');
   const contacts=[];
-  if(c.poc) contacts.push('<div>'+pktTel(c.poc)+' <span class="pkt-meta">(on site)</span></div>');
+  if(c.poc) contacts.push('<div>'+pktTel(c.poc)+' <span class="pkt-meta">(on site)</span> <span class="pkt-noprint">'+(c.status==='Cancelled'?'':lateTextHtml(c.poc,c.project,c.date,c.crew.map(m=>m.name)))+'</span></div>');
   if(c.clientMover) contacts.push('<div>'+esc(c.clientMover.name||c.clientMover.email)+(c.clientMover.name&&c.clientMover.email?' · '+esc(c.clientMover.email):'')+' <span class="pkt-meta">(client mover)</span></div>');
   if(pl) pl.contacts.forEach(function(p){ contacts.push('<div>'+esc(p.name||'')+(p.org?' · '+esc(p.org):'')+(p.phone?' · '+pktTel(p.phone):'')+' <span class="pkt-meta">('+esc(p.role.toLowerCase())+')</span></div>'); });
   h+=pktRow('Who to ask',contacts.join(''));
-  h+=pktRow('Crew',c.crew.map(function(m){ return (m.lead?'★ ':'')+esc(m.name)+(m.me?' (you)':''); }).join(', '));
+  h+=pktRow('Crew',c.crew.map(function(m){ return '<div>'+(m.lead?'★ ':'')+esc(m.name)+(isMe(m.name)?' (you)':'')+'<span class="pkt-noprint" data-crewc="'+esc(m.name)+'"></span></div>'; }).join(''));
   h+=pktRow('Work order',c.notes?'<div class="pkt-txt">'+esc(c.notes)+'</div>':'');
   if(pl){
     h+=pktRow('What to bring',pl.requirements?'<div class="pkt-txt">'+esc(pl.requirements)+'</div>':'');
@@ -12536,6 +12605,7 @@ async function pktOpen(opts){
     const one=d.packets.length===1?d.packets[0]:null;
     ov.querySelector('#pkt-title').textContent=(opts.all?'Day packets · ':(one&&pkt.multi?one.name+' · ':'Your day · '))+pktDate(opts.date);
     body.innerHTML=pktBodyHtml(d,!!opts.all||!!opts.name);
+    fillCrewContacts(body);
     ov.querySelector('#pkt-print').disabled=!d.packets.length;
   }catch(e){
     if(my!==pkt.seq||!document.body.contains(ov)) return;
@@ -13073,6 +13143,7 @@ function openTeamContacts(e){
   // One PUT for every editor change — {contacts} replaces the curated list,
   // {hide}/{unhide} toggles a staff row's visibility. Returns the server's doc.
   async function putContacts(payload){
+    crewCt=null;
     var token=await getApiToken();
     var res=await fetch('/api/contacts',{method:'PUT',headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},body:JSON.stringify(payload)});
     if(!res.ok){ var m='HTTP '+res.status; try{ var j=await res.json(); if(j&&j.error) m=j.error; }catch(_){} throw new Error(m); }

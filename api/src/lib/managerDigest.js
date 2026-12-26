@@ -62,6 +62,10 @@ function buildDigest(d) {
   const noAvailNext = d.next.techs.filter((t) => !t.submitted).map((t) => t.name);
   const thisCap = d.capacity[0], nextCap = d.capacity[1];
   const needing = [...thisCap.needing, ...nextCap.needing];
+  // older ones are only counted: the Project reports view lists them
+  const olderFrom = W.addDays(d.today, -30);
+  const olderMissing = d.jobs.filter((j) => { const day = jobDay(j.date); return !j.cancelled && j.status !== 'Postponed' && !j.reportReceived && day && day >= olderFrom && day < lastDates[0]; }).length;
+  const olderText = olderMissing ? `${olderMissing} older ${olderMissing === 1 ? 'job' : 'jobs'} from the last 30 days still ${olderMissing === 1 ? 'has' : 'have'} no daily report` : '';
   // the lists above are capped per week; the totals come from the full counts
   const spots = thisCap.unfilledSlots + nextCap.unfilledSlots, needingJobs = thisCap.needingJobs + nextCap.needingJobs;
   const thisFlags = flagged(d.thisWeek), nextFlags = flagged(d.next);
@@ -69,7 +73,8 @@ function buildDigest(d) {
   const items = [];
   if (thisFlags.length) items.push(`${thisFlags.length} ${thisFlags.length === 1 ? 'person has' : 'people have'} a workload issue this week`);
   if (spots) items.push(`${spots} crew ${spots === 1 ? 'spot' : 'spots'} still to fill over the next two weeks`);
-  if (missingReports.length) items.push(`${missingReports.length} ${missingReports.length === 1 ? 'job is' : 'jobs are'} missing a daily report from last week`);
+  if (missingReports.length) items.push(`${missingReports.length} ${missingReports.length === 1 ? 'job is' : 'jobs are'} missing a daily report from last week${olderMissing ? ` (plus ${olderMissing} older)` : ''}`);
+  else if (olderMissing) items.push(olderText);
   if (d.swapsToApprove) items.push(`${d.swapsToApprove} shift ${d.swapsToApprove === 1 ? 'swap needs' : 'swaps need'} your approval`);
   if (noAvailThis.length) items.push(`${noAvailThis.length} ${noAvailThis.length === 1 ? 'person hasn\'t' : 'people haven\'t'} submitted availability for this week`);
   if (d.openFeedback) items.push(`${d.openFeedback} open feedback ${d.openFeedback === 1 ? 'item' : 'items'}`);
@@ -99,7 +104,8 @@ function buildDigest(d) {
     + '</table><div style="color:#667;font-size:12px;margin-top:4px">* includes people who haven\'t submitted availability, counted as a standard week.</div>');
 
   html += section('Last week', `<div>${n1(d.last.summary.totalHours)} h scheduled.</div>`
-    + (missingReports.length ? list(missingReports.slice(0, MAX_LIST).map((r) => li(`Daily report missing: <b>${esc(r.project)}</b> · ${esc(r.when)}${r.crew ? ` (${esc(r.crew)})` : ''}`)).concat(more(missingReports.length))) : '<div>Every job has its daily report.</div>'));
+    + (missingReports.length ? list(missingReports.slice(0, MAX_LIST).map((r) => li(`Daily report missing: <b>${esc(r.project)}</b> · ${esc(r.when)}${r.crew ? ` (${esc(r.crew)})` : ''}`)).concat(more(missingReports.length))) : '<div>Every job last week has its daily report.</div>')
+    + (olderMissing ? `<div>${esc(olderText)} (see Manager view, Project reports).</div>` : ''));
 
   const nag = [];
   if (noAvailThis.length) nag.push(li(`This week: ${esc(noAvailThis.slice(0, MAX_LIST).join(', '))}${noAvailThis.length > MAX_LIST ? ` and ${noAvailThis.length - MAX_LIST} more` : ''}`));
@@ -112,7 +118,7 @@ function buildDigest(d) {
   if (badges.expiring.length || badges.waiting.length) html += section('Site badges', list(badgeRows));
 
   html += `<p style="margin-top:22px"><a href="${SITE_URL}">Open the Manager view</a> for the full Workload and Capacity pages.</p></div>`;
-  return { subject, html, items, counts: { workloadIssues: thisFlags.length, spotsToFill: spots, missingReports: missingReports.length, swapsToApprove: d.swapsToApprove, noAvailabilityThisWeek: noAvailThis.length, openFeedback: d.openFeedback, badgesExpiring: badges.expiring.length, badgeRequestsWaiting: badges.waiting.length } };
+  return { subject, html, items, counts: { workloadIssues: thisFlags.length, spotsToFill: spots, missingReports: missingReports.length, olderMissingReports: olderMissing, swapsToApprove: d.swapsToApprove, noAvailabilityThisWeek: noAvailThis.length, openFeedback: d.openFeedback, badgesExpiring: badges.expiring.length, badgeRequestsWaiting: badges.waiting.length } };
 }
 
 module.exports = { gather, buildDigest, weekLabel };
