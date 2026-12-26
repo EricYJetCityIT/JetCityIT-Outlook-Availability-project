@@ -137,11 +137,32 @@ app.http('availabilityUser', {
         notes = cleanNotes(body.notes);
         if (notes === undefined) return { status: 400, jsonBody: { error: 'notes must be an object of day notes' } };
       }
+      const deviceId = typeof body.deviceId === 'string' ? body.deviceId.slice(0, 40) : '';
+      // A save sent late (queued on a device while it could not reach us) says how old the edit is. If another
+      // device has saved something different since that edit was made, don't overwrite it.
+      if (Number.isFinite(body.editAgeMs)) {
+        let cur = null;
+        try {
+          cur = (await container.item(id, weekKey).read()).resource;
+        } catch (e) {
+          if (e.code !== 404) throw e;
+        }
+        if (cur && !(deviceId && cur.deviceId === deviceId) && Date.parse(cur.updatedAt) > Date.now() - Math.max(0, body.editAgeMs)) {
+          const sig = (slots, n) => JSON.stringify([
+            [0, 1, 2, 3, 4, 5, 6].map((i) => [...((slots && slots[i]) || [])].sort((a, b) => a - b)),
+            Object.entries(n || {}).sort(),
+          ]);
+          if (sig(cur.slots, cur.notes) !== sig(body.slots, notes)) {
+            return { status: 409, jsonBody: { error: 'This week was changed somewhere else after your edit.' } };
+          }
+        }
+      }
       const doc = {
         id,
         weekKey,
         name: decodedName.trim(),
         slots: body.slots,
+        deviceId,
         updatedBy: user.upn,
         updatedAt: new Date().toISOString(),
       };

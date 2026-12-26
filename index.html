@@ -1464,6 +1464,8 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 .dp-lead-btn.dp-on{background:var(--green);border-color:var(--green-dark);color:#fff}
 .dp-tech-btn{background:transparent;border:1px solid var(--border2);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;color:var(--text2);font-family:inherit}
 .dp-tech-btn.dp-on{background:#E6F1FB;border-color:#185FA5;color:#185FA5}
+#av-unsent{position:fixed;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top,0px));z-index:900;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px 12px;border-radius:10px;border:1px solid #d9822b;background:#fff4e5;color:#6b3d00;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+@media print{#av-unsent{display:none}}
 </style>
 <script src="/vendor/msal-browser-2.38.3.min.js" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
 <script src="/tmobile-report.js"></script>
@@ -2178,6 +2180,7 @@ async function onWeekChanged(){
     const saved=getSlots(currentTech);
     techSlots=normalizeSlots(saved);
     techNotes=getNotes(currentTech);
+    avqOverlay(currentTech);
     renderGrid();
     showMsg('save-msg','Switched to week of '+week.label,'ok');
   }
@@ -2253,7 +2256,7 @@ function getNotes(n){
   const o=(availCache.weekKey===selectedWeekKey&&availCache.notesByName[availSlugKey(n)])||{};
   return DAYS.map((_,i)=>String(o[i]||''));
 }
-async function setSlots(n,ss,notes,weekKeyArg){
+async function setSlots(n,ss,notes,weekKeyArg,extra){
   const weekKey=weekKeyArg||selectedWeekKey;
   const raw=ss.map(s=>[...s]);
   const noteList=DAYS.map((_,i)=>String((notes&&notes[i])||''));
@@ -2268,8 +2271,9 @@ async function setSlots(n,ss,notes,weekKeyArg){
   const token=await getApiToken();
   const res=await fetch('/api/availability/'+encodeURIComponent(weekKey)+'/'+encodeURIComponent(n.trim()),{
     method:'PUT',
+    keepalive:true, // lets a save that is already going out finish if the page is closed
     headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},
-    body:JSON.stringify({slots:raw,notes:noteList})
+    body:JSON.stringify(Object.assign({slots:raw,notes:noteList,deviceId:avqDevice()},extra||{}))
   });
   if(!res.ok){
     let msg='Failed to save availability';
@@ -2294,7 +2298,12 @@ async function reloadAvailability(){
 async function deleteAll(){
   const weekKey=selectedWeekKey;
   const token=await getApiToken();
-  await fetch('/api/availability/'+encodeURIComponent(weekKey),{method:'DELETE',headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+  const res=await fetch('/api/availability/'+encodeURIComponent(weekKey),{method:'DELETE',headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  // unsent edits for this week on this device would bring the cleared entries back
+  if(pendingSave&&pendingSave.weekKey===weekKey){ clearTimeout(autoSaveTimer); autoSaveTimer=null; pendingSave=null; }
+  saveQueue=saveQueue.filter(x=>x.weekKey!==weekKey);
+  const q=avqRead(); Object.keys(q).forEach(id=>{ if(q[id].weekKey===weekKey) delete q[id]; }); avqWrite(q); avqUI();
   await reloadAvailability();
 }
 
@@ -6269,19 +6278,127 @@ let techDefault=null;           // the person's standing default week (7 Sets of
 let currentTech='';
 let autoSaveTimer=null;
 let saveInFlight=false;
-let avRetry=null; // the last edit that could not be sent because the phone was offline
+// ── Unsent availability ────────────────────────────────────────────────────────
+// Every edit is written to this device first and only removed once both the server and the shared calendar
+// have it, so closing the page, a failed save or a sign-in trip can't quietly lose it. Kept per account.
+let avqMem={}, avqNoStore=false, avqBusy=false, avqTimer=null, avqDelay=5000;
+function avqKey(){ try{ return msalAccount&&msalAccount.username ? 'jcit-av-queue-v1:'+msalAccount.username.toLowerCase() : null; }catch(_){ return null; } }
+function avqRead(){ const k=avqKey(); if(!k||avqNoStore) return avqMem; try{ return JSON.parse(localStorage.getItem(k))||{}; }catch(_){ return avqMem; } }
+function avqWrite(q){
+  avqMem=q; const k=avqKey(); if(!k) return;
+  try{ if(Object.keys(q).length) localStorage.setItem(k,JSON.stringify(q)); else localStorage.removeItem(k); avqNoStore=false; }catch(_){ avqNoStore=true; }
+}
+function avqId(s){ return s.weekKey+'|'+availSlugKey(s.name); }
+function avqRand(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+function avqDevice(){
+  try{ let d=localStorage.getItem('jc-device'); if(!d){ d=avqRand(); localStorage.setItem('jc-device',d); } return d; }catch(_){ return ''; }
+}
+function avqPut(s){
+  if(!s||!s.name) return;
+  const q=avqRead(), id=avqId(s), old=q[id];
+  s.rev=avqRand(); s.editedAt=s.editedAt||Date.now();
+  // "blind": the week had not loaded when this was edited, so the grid may not show what is really saved
+  q[id]={weekKey:s.weekKey,name:s.name,slots:s.slots.map(a=>[...a]),notes:(s.notes||[]).slice(),rev:s.rev,editedAt:s.editedAt,need:'db',blind:availCache.weekKey!==s.weekKey||!!(old&&old.blind&&old.need==='db')};
+  avqWrite(q);
+}
+function avqUpdate(s,fn){ const q=avqRead(), id=avqId(s), e=q[id]; if(!e||e.rev!==s.rev) return; if(fn(e)===false) delete q[id]; avqWrite(q); avqUI(); }
+function avqSnap(e){ return {weekKey:e.weekKey,name:e.name,slots:e.slots.map(a=>new Set(a)),notes:(e.notes||[]).slice(),rev:e.rev,editedAt:e.editedAt}; }
+// An unsent edit is what the person last chose, so the grid shows it over what the server still has.
+function avqOverlay(name){
+  const e=avqRead()[avqId({weekKey:selectedWeekKey,name:name})];
+  if(e&&e.need==='db'){ techSlots=normalizeSlots(e.slots.map(a=>new Set(a))); techNotes=(e.notes||[]).slice(); }
+}
+function avqLater(){
+  if(avqTimer) return;
+  avqTimer=setTimeout(function(){ avqTimer=null; avqFlush(); },avqDelay);
+  avqDelay=Math.min(avqDelay*2,5*60000);
+}
+function avqBusyWith(e){
+  const id=avqId(e);
+  return (pendingSave&&avqId(pendingSave)===id)||(inflightSnap&&avqId(inflightSnap)===id)||saveQueue.some(x=>avqId(x)===id);
+}
+async function avqServerDoc(e){
+  const token=await getApiTokenSilent();
+  const res=await fetch('/api/availability/'+encodeURIComponent(e.weekKey)+'/'+encodeURIComponent(e.name.trim()),{headers:{'X-Jetcity-Authorization':'Bearer '+token}});
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  return res.json();
+}
+// Sends whatever is still waiting. manual = the person pressed Retry.
+async function avqFlush(manual){
+  if(avqBusy||saveInFlight||!avqKey()||navigator.onLine===false) return;
+  avqBusy=true;
+  try{
+    for(const e of Object.values(avqRead())){
+      if(saveInFlight) break;
+      if(Date.now()-e.editedAt>14*86400000){ avqUpdate(e,()=>false); jcNotify('An unsent availability change for '+e.name+' was more than two weeks old and has been dropped.',{kind:'info'}); continue; }
+      if(avqBusyWith(e)||e.status==='conflict'||(e.status==='failed'&&!manual)) continue;
+      try{
+        if(e.need==='cal'){
+          if(!manual&&(e.calTries||0)>=3) continue;
+          const doc=await avqServerDoc(e); // push what is saved now, never an older copy
+          if(!doc.slots){ avqUpdate(e,()=>false); continue; }
+          saveInFlight=true;
+          try{ await pushToCalendar({weekKey:e.weekKey,name:e.name,slots:doc.slots.map(a=>new Set(a)),notes:[]}); }
+          finally{ saveInFlight=false; const next=saveQueue.shift(); if(next) runSave(true,next); }
+          avqUpdate(e,()=>false);
+        }else{
+          if(e.blind&&!e.force){
+            const doc=await avqServerDoc(e);
+            const sig=a=>JSON.stringify(DAYS.map((_,i)=>[...((a&&a[i])||[])].sort((x,y)=>x-y)));
+            if(doc.slots&&sig(doc.slots)!==sig(e.slots)){ avqUpdate(e,x=>{ x.status='conflict'; x.err=true; }); continue; }
+          }
+          const s=avqSnap(e); s.replay=!e.force;
+          await runSave(true,s);
+        }
+      }catch(err){
+        console.error('Availability retry failed:',err);
+        avqUpdate(e,x=>{ x.err=true; if(x.need==='cal') x.calTries=(x.calTries||0)+1; });
+        avqLater();
+      }
+    }
+  }finally{ avqBusy=false; avqUI(); }
+}
+// The bar that stays up until nothing is unsent. Only entries that have actually failed are shown.
+function avqUI(){
+  avOfflineUI();
+  let bar=document.getElementById('av-unsent');
+  const bad=Object.values(avqRead()).filter(e=>e.err);
+  if(!bad.length){ if(bar) bar.remove(); return; }
+  if(!bar){ bar=document.createElement('div'); bar.id='av-unsent'; bar.setAttribute('role','alert'); document.body.appendChild(bar); bar.addEventListener('click',avqClick); }
+  const e=bad.find(x=>x.status==='conflict')||bad.find(x=>x.status==='failed')||bad.find(x=>x.need==='db')||bad[0];
+  const wk='week of '+weekMetaFromKey(e.weekKey).label+(e.name===currentUserName?'':' for '+e.name);
+  const btn=(a,t)=>'<button type="button" class="btn btn-sm" data-avq="'+a+'">'+t+'</button>';
+  const html=e.status==='conflict' ? '<span>The '+esc(wk)+' was changed somewhere else, so your edit was not sent.</span>'+btn('mine','Keep mine')+btn('theirs','Use saved')
+    : e.status==='failed' ? '<span>Not saved: '+esc(wk)+'.</span>'+btn('retry','Retry')+btn('theirs','Discard')
+    : e.need==='db' ? '<span>Not saved yet: '+esc(wk)+'. Kept on this device.</span>'+btn('retry','Retry')
+    : '<span>Saved, but the shared calendar is not updated: '+esc(wk)+'.</span>'+btn('retry','Retry')+btn('theirs','Dismiss');
+  bar.dataset.id=avqId(e);
+  if(bar.innerHTML!==html) bar.innerHTML=html;
+}
+async function avqClick(ev){
+  const b=ev.target.closest('[data-avq]'); if(!b) return;
+  const q=avqRead(), id=ev.currentTarget.dataset.id, e=q[id]; if(!e) return;
+  if(b.dataset.avq==='theirs'){
+    delete q[id]; avqWrite(q); avqUI();
+    await reloadAvailability();
+    if(currentTech&&e.weekKey===selectedWeekKey&&availSlugKey(e.name)===availSlugKey(currentTech)){ techSlots=normalizeSlots(getSlots(currentTech)); techNotes=getNotes(currentTech); renderGrid(); }
+    return;
+  }
+  if(b.dataset.avq==='mine'){ e.force=true; delete e.status; }
+  e.calTries=0; avqWrite(q);
+  if(navigator.onLine===false){ jcNotify('You are offline. It will be sent when you are back online.',{kind:'info'}); return; }
+  b.disabled=true; await avqFlush(true); b.disabled=false;
+}
 function avOfflineUI(){
   const b=document.getElementById('av-offline'); if(!b) return;
   const off=navigator.onLine===false;
-  b.hidden=!off&&!avRetry;
-  b.textContent=off ? (avRetry||pendingSave ? '📴 You\'re offline — your changes are kept on this page and will be sent when you\'re back online. Keep this page open.' : '📴 You\'re offline — changes can\'t be saved until you\'re back online.') : (avRetry ? 'Back online — sending your changes…' : '');
+  b.hidden=!off;
+  b.textContent=off ? '📴 You\'re offline — changes are kept on this device and sent when you\'re back online.' : '';
 }
 window.addEventListener('offline',avOfflineUI);
-window.addEventListener('online',function(){
-  const s=avRetry; avOfflineUI();
-  if(s){ runSave(true,s).then(function(){ avOfflineUI(); }); }
-  else avOfflineUI();
-});
+window.addEventListener('online',function(){ avqDelay=5000; avqUI(); avqFlush(); });
+document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='hidden') flushPendingSave(); else avqFlush(); });
+window.addEventListener('pagehide',function(){ flushPendingSave(); });
 let inflightSnap=null; // the snapshot the save in flight is sending (kept in case the page must leave to renew the sign-in)
 let saveQueue=[];      // snapshots waiting for the save in flight to finish (one per week+person, newest wins)
 let pendingSave=null;  // snapshot of the edit waiting out the auto-save debounce
@@ -6299,6 +6416,7 @@ function scheduleAutoSave(){
     const old=pendingSave; pendingSave=null; runSave(true,old); // the week/person changed under an unsaved edit: save it now
   }
   pendingSave=takeSnap();
+  avqPut(pendingSave);
   clearTimeout(autoSaveTimer);
   autoSaveTimer=setTimeout(()=>{ autoSaveTimer=null; const s=pendingSave; pendingSave=null; if(s) runSave(true,s); },1200);
 }
@@ -6326,6 +6444,7 @@ async function loadSlots(){
   const saved=getSlots(name);
   techSlots=normalizeSlots(saved);
   techNotes=getNotes(name);
+  avqOverlay(name);
   techDefault=null; updateDefaultBar();
   loadMyDefault(name);
   document.getElementById('grid-title').textContent='Hi '+name.split(' ')[0]+'! Tap any slots you\'re unavailable';
@@ -6837,6 +6956,7 @@ async function saveSlots(){
   clearTimeout(autoSaveTimer);
   autoSaveTimer=null;
   pendingSave=null;
+  avqDelay=5000;
   await runSave(false);
 }
 
@@ -6847,6 +6967,7 @@ async function saveSlots(){
 async function runSave(isAuto,snap){
   snap=snap||takeSnap();
   if(!snap.name)return;
+  if(!snap.rev) avqPut(snap);
   if(saveInFlight){
     const i=saveQueue.findIndex(q=>q.weekKey===snap.weekKey&&q.name===snap.name);
     if(i>=0) saveQueue[i]=snap; else saveQueue.push(snap);
@@ -6860,26 +6981,31 @@ async function runSave(isAuto,snap){
   }
   try{
     try{
-      await setSlots(snap.name,snap.slots,snap.notes,snap.weekKey);
+      await setSlots(snap.name,snap.slots,snap.notes,snap.weekKey,snap.replay?{editAgeMs:Date.now()-snap.editedAt}:null);
       updateDefaultBar(); // a saved week no longer counts as "filled in from your default"
     }catch(e){
-      if(e&&e.status!==403&&(navigator.onLine===false||(e&&e.offline))){ avRetry=snap; avOfflineUI(); } // kept, and sent when the connection is back
-      const msg=(e&&e.status===403)
-        ? e.message
-        : (isAuto?'Auto-save failed — click Save to retry.':'Could not save — check your connection.');
-      showMsg('save-msg',msg,'err');
-      if(e&&e.status>=400&&e.status!==403&&e.status!==401&&navigator.onLine!==false) clog('save','Availability save failed: HTTP '+e.status);
+      const st=e&&e.status;
+      if(st===403){ avqUpdate(snap,()=>false); showMsg('save-msg',e.message,'err'); return; }
+      const refused=st>=400&&st<500&&st!==401&&st!==408&&st!==429;
+      avqUpdate(snap,x=>{ x.err=true; if(st===409) x.status='conflict'; else if(refused) x.status='failed'; });
+      if(!refused) avqLater();
+      showMsg('save-msg',st===409?'Not saved: this week was changed somewhere else.':(refused?'Could not save.':'Not saved yet. It is kept on this device and will retry.'),'err');
+      if(st>=400&&st!==401&&st!==409&&navigator.onLine!==false) clog('save','Availability save failed: HTTP '+st);
       return;
     }
-    if(avRetry&&avRetry.name===snap.name&&avRetry.weekKey===snap.weekKey){ avRetry=null; avOfflineUI(); }
+    avqDelay=5000;
+    avqUpdate(snap,x=>{ x.need='cal'; delete x.err; delete x.status; });
     // Push to shared mailbox calendar
     try{
       if(!isAuto)btn.innerHTML='<svg width="13" height="13" fill="none" viewBox="0 0 24 24" style="animation:spin .8s linear infinite"><path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg> Syncing calendar…';
       const count = await pushToCalendar(snap);
+      avqUpdate(snap,()=>false);
       showMsg('save-msg',(isAuto?'✓ Auto-saved':'✓ Saved')+' & synced '+count+' slot'+(count!==1?'s':'')+' to shared calendar','ok');
       mwLoad(); // the "My week" card's open hours and flags follow what was just saved
     }catch(e){
       console.error('Calendar sync error:',e);
+      avqUpdate(snap,x=>{ x.err=true; x.calTries=(x.calTries||0)+1; });
+      avqLater();
       showMsg('save-msg',(isAuto?'✓ Auto-saved locally':'✓ Saved locally')+' — calendar sync failed: '+e.message,'err');
     }
   }finally{
@@ -6893,10 +7019,12 @@ async function runSave(isAuto,snap){
   }
 }
 
+const msgTimers={};
 function showMsg(id,text,type){
   const el=document.getElementById(id);
   el.textContent=text;el.className='msg '+(type==='ok'?'ok':'err');
-  setTimeout(()=>{el.textContent='';el.className='msg';},4500);
+  clearTimeout(msgTimers[id]); // an older message's timer must not wipe this one
+  msgTimers[id]=setTimeout(()=>{el.textContent='';el.className='msg';},4500);
 }
 
 function initials(n){return n.split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2)}
@@ -7862,7 +7990,10 @@ function buildIndividual(techData){
 }
 
 async function confirmClear(){
-  if(await jcConfirm({title:'Clear all submissions for the week of '+getSelectedWeek().label+'?',body:'People who have a default week set will still show from it (a default is removed by the person, not here).',yes:'Clear all',no:'Cancel',danger:true})){await deleteAll();renderManager();}
+  if(await jcConfirm({title:'Clear all submissions for the week of '+getSelectedWeek().label+'?',body:'People who have a default week set will still show from it (a default is removed by the person, not here).',yes:'Clear all',no:'Cancel',danger:true})){
+    try{ await deleteAll(); }catch(e){ jcNotify('Could not clear the week. Nothing was removed — please try again.',{kind:'error'}); return; }
+    renderManager();
+  }
 }
 
 // ── One style for pop-ups ────────────────────────────────────────────────────
@@ -13071,14 +13202,16 @@ function authSetStay(on){
 // Signs out of this site and Microsoft on this device, and clears what this phone saved for offline use.
 async function authSignOut(){
   if(!(await jcConfirm({title:'Sign out on this device?',yes:'Sign out',no:'Stay signed in'}))) return;
-  try{ flushPendingSave(); }catch(_){}
+  try{ flushPendingSave(); for(let i=0;i<30&&saveInFlight;i++) await new Promise(r=>setTimeout(r,200)); }catch(_){}
+  const unsent=Object.values(avqRead()).filter(e=>e.need==='db').length;
+  if(unsent && !(await jcConfirm({title:'Availability changes haven’t been saved',body:'Signing out deletes what is waiting on this device.',yes:'Sign out anyway',no:'Stay signed in',danger:true}))) return;
   // changes queued on this phone (job sheet ticks and photos) belong to this person: warn, then drop them so the next person
   // to sign in can't send them under their own name
   let queued=[]; try{ queued=await jsOutboxAll(); }catch(_){}
   if(queued.length && !(await jcConfirm({title:queued.length+' job sheet change'+(queued.length===1?' hasn’t':'s haven’t')+' been sent',body:'This phone still has '+(queued.length===1?'it':'them')+' waiting. Signing out deletes '+(queued.length===1?'it':'them')+'.',yes:'Sign out anyway',no:'Stay signed in',danger:true}))) return;
   try{ for(const q of queued) await jsOutboxDelete(q.id); }catch(_){}
   try{ if(typeof pushDisable==='function') await pushDisable(); }catch(_){} // this phone stops getting this person's job alerts
-  try{ localStorage.removeItem('jc-pending-saves'); sessionStorage.removeItem('jc-me'); }catch(_){}
+  try{ avqWrite({}); avqUI(); localStorage.removeItem('jc-pending-saves'); sessionStorage.removeItem('jc-me'); }catch(_){}
   try{ if(typeof fmWipeSaved==='function') await fmWipeSaved(); }catch(_){}
   try{ await msalInstance.logoutRedirect({ account: msalAccount, postLogoutRedirectUri: msalConfig.auth.redirectUri }); }
   catch(e){ try{ Object.keys(localStorage).filter(authIsMsalKey).forEach(function(k){ localStorage.removeItem(k); }); Object.keys(sessionStorage).filter(authIsMsalKey).forEach(function(k){ sessionStorage.removeItem(k); }); }catch(_){} location.reload(); }
@@ -13206,19 +13339,18 @@ function authShowSignIn(msg){
   const er=document.getElementById('ms-login-err'); if(er&&msg){ er.textContent=msg; er.style.display='block'; }
 }
 // Availability edits still waiting to be sent when the page leaves for Microsoft are kept and sent again on return.
-function authStashSaves(){
-  try{
-    const list=[inflightSnap,pendingSave].concat(saveQueue).filter(Boolean).map(function(x){ return {weekKey:x.weekKey,name:x.name,slots:x.slots.map(function(a){ return [...a]; }),notes:x.notes}; });
-    if(list.length) localStorage.setItem('jc-pending-saves',JSON.stringify({at:Date.now(),list:list}));
-  }catch(_){}
-}
+// Unsent availability is already on the device (see avqPut); this sends it after sign-in, and picks up
+// anything an older version of the page set aside before a sign-in trip.
 function authReplayStashed(){
   try{
-    const raw=localStorage.getItem('jc-pending-saves'); if(!raw) return;
-    localStorage.removeItem('jc-pending-saves');
-    const o=JSON.parse(raw); if(!o||Date.now()-o.at>10*60000) return; // only a recent trip
-    (o.list||[]).forEach(function(x){ if(x&&x.name&&x.weekKey&&Array.isArray(x.slots)) runSave(true,{weekKey:x.weekKey,name:x.name,slots:x.slots.map(function(a){ return new Set(a); }),notes:x.notes||[]}); });
+    const raw=localStorage.getItem('jc-pending-saves');
+    if(raw){
+      localStorage.removeItem('jc-pending-saves');
+      const o=JSON.parse(raw);
+      if(o&&Date.now()-o.at<10*60000) (o.list||[]).forEach(function(x){ if(x&&x.name&&x.weekKey&&Array.isArray(x.slots)) avqPut({weekKey:x.weekKey,name:x.name,slots:x.slots,notes:x.notes||[]}); });
+    }
   }catch(_){}
+  avqUI(); avqFlush();
 }
 let authRedirectP=null;
 // Everyone who needs a token at the same moment waits on the same trip (so none of them shows the sign-in screen or errors
@@ -13230,7 +13362,7 @@ function renewByRedirect(scopes){
     let last=0; try{ last=+sessionStorage.getItem('jc-redir')||0; }catch(_){}
     if(Date.now()-last<60000){ clog('sign-in','Asked to sign in again within a minute (loop stopped)'); authShowSignIn('Please sign in again.'); throw new Error('Sign-in needed'); }
     try{ sessionStorage.setItem('jc-redir',String(Date.now())); }catch(_){}
-    authStashSaves();
+    flushPendingSave();
     try{ await msalInstance.acquireTokenRedirect({ scopes: scopes, account: msalAccount }); }
     catch(e){ clog('sign-in','Sign-in redirect could not start: '+((e&&(e.errorCode||e.message))||e)); try{ sessionStorage.removeItem('jc-redir'); }catch(_){} throw e; }
     await new Promise(function(r){ setTimeout(r,12000); }); // normally the page is gone long before this
@@ -13282,35 +13414,33 @@ async function pushToCalendar(snap){
   const token = await getGraphToken();
   const authHeader = { 'Authorization': 'Bearer ' + token };
 
-  // 1. Fetch all events in the week on the shared mailbox and delete ones we created
-  // Use explicit UTC (Z suffix) and extend a full extra day past the week to cover
-  // Sunday 9pm PST landing on Monday UTC (mirrors the same Fri→Sat UTC rollover
-  // this app already had to account for, just one day further out now that
-  // Sunday is a working day too).
+  // 1. Delete the events we created for this person in this week, and only those.
+  // The week's seven dates as the calendar sees them (Seattle). The query is wider than that because it is in
+  // UTC; each event is then kept only if it starts on one of these dates.
   const monDate = new Date(week.monDate);
-  monDate.setUTCHours(0, 0, 0, 0);
-  const sunDate = new Date(monDate);
-  sunDate.setUTCDate(monDate.getUTCDate() + 8);
-  const monISO = monDate.toISOString();
-  const sunISO = sunDate.toISOString();
-
-  const viewUrl = `${GRAPH_BASE}/users/${SHARED_MAILBOX}/calendarView?startDateTime=${monISO}&endDateTime=${sunISO}&$select=id,subject,categories&$top=200`;
-  const viewResp = await fetch(viewUrl, { headers: authHeader });
-  if(!viewResp.ok){
-    const err = await viewResp.json().catch(()=>({}));
-    throw new Error(`Calendar read failed (${viewResp.status}): ${err.error?.message || viewResp.statusText}`);
+  const weekDates = Array.from({length:7},(_,i)=>{ const d=new Date(week.monDate); d.setDate(d.getDate()+i); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); });
+  const fromISO = new Date(Date.parse(weekDates[0]+'T00:00:00Z')-86400000).toISOString();
+  const toISOEnd = new Date(Date.parse(weekDates[6]+'T00:00:00Z')+2*86400000).toISOString();
+  const norm = s => String(s||'').replace(/\s+/g,' ').trim().toLowerCase();
+  const mine = new Set(['Available','Unavailable'].map(k=>norm('[JCIT] '+who+' — '+k)));
+  const toDelete = [];
+  let viewUrl = `${GRAPH_BASE}/users/${SHARED_MAILBOX}/calendarView?startDateTime=${fromISO}&endDateTime=${toISOEnd}&$select=id,subject,start&$top=200`;
+  while(viewUrl){
+    const viewResp = await fetch(viewUrl, { headers: Object.assign({ 'Prefer': 'outlook.timezone="Pacific Standard Time"' }, authHeader) });
+    if(!viewResp.ok){
+      const err = await viewResp.json().catch(()=>({}));
+      throw new Error(`Calendar read failed (${viewResp.status}): ${err.error?.message || viewResp.statusText}`);
+    }
+    const viewData = await viewResp.json();
+    (viewData.value||[]).forEach(ev=>{ if(mine.has(norm(ev.subject)) && weekDates.includes(String(ev.start&&ev.start.dateTime||'').slice(0,10))) toDelete.push(ev.id); });
+    viewUrl = viewData['@odata.nextLink'] || null;
   }
-  const viewData = await viewResp.json();
-
-  if(viewData.value){
-    const toDelete = viewData.value.filter(ev =>
-      (ev.subject || '').includes('[JCIT]') &&
-      (ev.subject || '').includes(who)
-    );
-    for(const ev of toDelete){
-      await fetch(`${GRAPH_BASE}/users/${SHARED_MAILBOX}/events/${ev.id}`, {
-        method: 'DELETE', headers: authHeader
-      });
+  for(const id of toDelete){
+    for(let attempt=0;;attempt++){
+      const del = await fetch(`${GRAPH_BASE}/users/${SHARED_MAILBOX}/events/${id}`, { method: 'DELETE', headers: authHeader });
+      if(del.ok || del.status===404) break;
+      if((del.status===429||del.status===503) && attempt<2){ await new Promise(r=>setTimeout(r,Math.min(Number(del.headers.get('Retry-After'))||2,10)*1000)); continue; }
+      throw new Error(`Calendar cleanup failed (${del.status})`); // stop before creating, or the week would be doubled
     }
   }
 
@@ -13342,8 +13472,7 @@ async function pushToCalendar(snap){
 
   slots7.forEach((daySlots, dayIdx) => {
     // Use monDate (already UTC-normalised to midnight) + offset for reliable date strings
-    const dayDate = new Date(monDate.getTime() + dayIdx * 86400000);
-    const dateStr = dayDate.toISOString().split('T')[0];
+    const dateStr = weekDates[dayIdx];
 
     const addBlocks = (isAvail) => {
       let runStart = null;
