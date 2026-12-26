@@ -4,7 +4,7 @@ const { getContainer } = require('../lib/cosmos');
 const { currentWeekKey } = require('../lib/availabilityDefaults');
 const W = require('../lib/workload');
 const geo = require('../lib/geo');
-const { checkAssignment } = require('../lib/assignCheck');
+const { checkAssignment, checkAssignmentMany } = require('../lib/assignCheck');
 const { suggest } = require('../lib/suggest');
 
 // Manager view → Workload and Capacity. Editors only: they show every person's hours and what they said they
@@ -71,6 +71,9 @@ app.http('workloadCheck', {
       requireEditor(user);
       const body = await request.json().catch(() => null);
       if (!body || !/^ss-\d{5,}$/.test(String(body.jobId || '')) || !NAME_OK(body.lead || []) || !NAME_OK(body.technicians || [])) return { status: 400, jsonBody: { error: 'Send jobId, lead and technicians' } };
+      const also = body.also || [];
+      if (!Array.isArray(also) || also.length > 25 || !also.every((id) => /^ss-\d{5,}$/.test(String(id)))) return { status: 400, jsonBody: { error: 'Bad list of jobs' } };
+      if (also.length) return { jsonBody: await checkAssignmentMany({ dispatch: getContainer('dispatch'), avail: getContainer('availability'), jobIds: [body.jobId, ...also], lead: body.lead || [], technicians: body.technicians || [] }) };
       const r = await checkAssignment({ dispatch: getContainer('dispatch'), avail: getContainer('availability'), jobId: body.jobId, lead: body.lead || [], technicians: body.technicians || [] });
       return { jsonBody: r };
     } catch (e) {

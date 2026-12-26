@@ -52,6 +52,48 @@ function compare({ jobs, jobId, lead, technicians, people, entries }) {
   return { weekKey, day, added, warnings, after, proposed };
 }
 
+// Several jobs getting the same crew at once: each week is compared with ALL of them applied, so hours that only
+// become overtime when the days add up are reported.
+function compareMany({ jobs, jobIds, lead, technicians, people, entriesByWeek }) {
+  const changed = (jobs || []).filter((j) => jobIds.includes(j.id) && !j.cancelled && jobDay(j.date));
+  const proposedById = new Map(changed.map((j) => [j.id, { ...j, lead: clean(lead), technicians: clean(technicians) }]));
+  const added = new Map(changed.map((j) => { const had = crewKeys(j); return [j.id, W.crewOf(proposedById.get(j.id)).filter((n) => !had.has(normNameKey(n)) && people.includes(n))]; }));
+  const after = jobs.map((j) => proposedById.get(j.id) || j);
+  const found = new Map(), weeks = [];
+  for (const weekKey of new Set(changed.map((j) => W.weekKeyOf(mondayOf(jobDay(j.date)))))) {
+    const inWeek = changed.filter((j) => W.weekKeyOf(mondayOf(jobDay(j.date))) === weekKey);
+    const roster = [...new Set(inWeek.flatMap((j) => added.get(j.id)))];
+    if (!roster.length) continue;
+    const load = (list) => W.buildWorkload({ weekKey, jobs: list, people: roster, entries: entriesByWeek.get(weekKey) || [], logs: [] });
+    const before = load(jobs), then = load(after);
+    weeks.push({ weekKey, after: then });
+    for (const job of inWeek) {
+      const idx = W.weekDates(weekKey).indexOf(jobDay(job.date));
+      for (const t of then.techs.filter((x) => added.get(job.id).includes(x.name))) {
+        for (const issue of newIssues(before.techs.find((x) => x.name === t.name), t, idx, job.id)) {
+          if (!found.has(t.name)) found.set(t.name, new Map());
+          found.get(t.name).set(`${weekKey}|${issue.kind}|${issue.label}`, { kind: issue.kind, label: `${issue.label} (week of ${mondayOf(jobDay(job.date))})` });
+        }
+      }
+    }
+  }
+  return { warnings: [...found].map(([name, m]) => ({ name, issues: [...m.values()] })), weeks };
+}
+
+async function checkAssignmentMany({ dispatch, avail, jobIds, lead, technicians }) {
+  const state = await W.readState(dispatch);
+  const jobs = state.jobs || [];
+  const people = await W.activePeople(dispatch, state);
+  const defaults = await W.readDefaults(avail);
+  const entriesByWeek = new Map();
+  for (const j of jobs.filter((x) => jobIds.includes(x.id) && jobDay(x.date))) {
+    const weekKey = W.weekKeyOf(mondayOf(jobDay(j.date)));
+    if (!entriesByWeek.has(weekKey)) entriesByWeek.set(weekKey, await W.readWeekEntries(avail, weekKey, defaults));
+  }
+  const r = compareMany({ jobs, jobIds, lead, technicians, people, entriesByWeek });
+  return { found: true, warnings: r.warnings, travelChecked: false };
+}
+
 // Whole check, with the drive-time part: adds travel problems that involve THIS job for the added people.
 async function checkAssignment({ dispatch, avail, jobId, lead, technicians }) {
   const state = await W.readState(dispatch);
@@ -82,4 +124,4 @@ async function checkAssignment({ dispatch, avail, jobId, lead, technicians }) {
   return out;
 }
 
-module.exports = { compare, checkAssignment, mondayOf, newIssues };
+module.exports = { compare, compareMany, checkAssignment, checkAssignmentMany, mondayOf, newIssues };

@@ -1475,6 +1475,12 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 .miss-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid rgba(128,128,128,.25)}
 .miss-what{flex:1 1 200px;min-width:0}.miss-what span{display:block;opacity:.75;font-size:12px}
 @media print{.crew-act,.miss-box{display:none}}
+.dp-also{margin-top:14px;border-top:1px solid rgba(128,128,128,.3);padding-top:10px;font-size:13px}
+.dp-also-h{font-weight:700}
+.dp-also-row{display:flex;gap:8px;align-items:flex-start;padding:6px 0;cursor:pointer}
+.dp-also-row input{margin-top:3px}
+.dp-also-note{display:block;font-size:12px;color:var(--text3)}
+.dp-also-warn{display:block;font-size:12px;color:#9a5b00}
 </style>
 <script src="/vendor/msal-browser-2.38.3.min.js" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
 <script src="/tmobile-report.js"></script>
@@ -8689,15 +8695,19 @@ const JCITDispatch=(function(){
       const j=jobById(jobId); if(!j) return true;
       const token=await getApiToken();
       const ctl=new AbortController(), timer=setTimeout(function(){ ctl.abort(); },9000); let res;
-      try{ res=await fetch('/api/workload/check',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},body:JSON.stringify({jobId:jobId,lead:j.lead||[],technicians:j.technicians||[]})}); }
+      try{ res=await fetch('/api/workload/check',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},body:JSON.stringify({jobId:jobId,lead:j.lead||[],technicians:j.technicians||[],also:alsoTicked()})}); }
       finally{ clearTimeout(timer); }
-      if(!res.ok) return true;
+      if(!res.ok){ if(alsoTicked().length) throw new Error('check failed'); return true; }
       const d=await res.json(), w=(d&&d.warnings)||[];
       if(!w.length) return true;
       return await jcConfirm({ title:'Heads up before you save',
         html:'<ul>'+w.map(function(x){ return '<li><b>'+esc(x.name)+'</b>: '+x.issues.map(function(i){ return esc(i.label); }).join('; ')+'</li>'; }).join('')+'</ul>',
         yes:'Assign anyway', no:'Go back' });
-    }catch(_){ return true; }
+    }catch(_){
+      // with several days ticked, don't let a failed check read as "all clear"
+      if(!alsoTicked().length) return true;
+      return await jcConfirm({ title:'Couldn’t check overtime', body:'The week check did not answer, so overtime and clashes on the ticked days are not checked.', yes:'Assign anyway', no:'Go back' });
+    }
   }
 
   // ── Status dropdown in the job popup (editors) ──
@@ -9497,6 +9507,51 @@ const JCITDispatch=(function(){
       `<div style="font-size:14px;color:var(--text2);line-height:1.55">Permanently delete <b>${esc(j.project||'this job')}</b>${j.date?` (${esc(j.date)})`:''}?<br><span style="color:var(--text3);font-size:13px">This removes the row from Smartsheet and can’t be undone.</span></div>`,
       `<span></span><div style="display:flex;gap:8px"><button class="btn btn-sm" data-dpact="delete-cancel" data-id="${j.id}">No, keep it</button><button class="btn btn-sm dp-btn-danger" data-dpact="delete-confirm" data-id="${j.id}">Yes, delete</button></div>`);
   }
+  // Other upcoming days of the same project, so one crew can be put on several of them.
+  function alsoJobs(j){
+    const today=toISO(new Date()), p=normProj(j.project);
+    return state.jobs.filter(o=>o.id!==j.id&&!o.cancelled&&o.date>=today&&normProj(o.project)===p&&(!o.client||!j.client||normProj(o.client)===normProj(j.client)))
+      .sort((a,b)=>a.date.localeCompare(b.date)||String(a.startTime||'').localeCompare(String(b.startTime||'')));
+  }
+  function alsoHtml(j){
+    const all=alsoJobs(j); if(!all.length) return '';
+    const list=all.slice(0,25), also=(modal&&modal.also)||{};
+    const names=c=>[].concat((c.lead||[]).map(n=>'★'+n),(c.technicians||[]).filter(n=>(c.lead||[]).indexOf(n)<0)).join(', ');
+    const everyone=c=>[...new Set([].concat(c.lead||[],c.technicians||[]))];
+    const next=everyone(j);
+    return '<div class="dp-also"><div class="dp-also-h">Also apply this crew to</div><div class="dp-also-note">A ticked day ends up with exactly the crew above.</div>'
+      +list.map(o=>{
+        const was=(also[o.id]&&also[o.id].was)||{lead:o.lead||[],technicians:o.technicians||[]}, old=everyone(was);
+        const diff=next.filter(n=>old.indexOf(n)<0).map(n=>'+'+n).concat(old.filter(n=>next.indexOf(n)<0).map(n=>'−'+n));
+        const busy=also[o.id]?next.filter(n=>state.jobs.some(x=>x.id!==o.id&&!x.cancelled&&x.date===o.date&&everyone(x).indexOf(n)>=0)):[];
+        return '<label class="dp-also-row"><input type="checkbox" class="dp-also-cb" data-id="'+esc(o.id)+'"'+(also[o.id]?' checked':'')+'/><span><b>'+esc(shortDayLabel(o.date))+(o.startTime?' · '+esc(o.startTime):'')+'</b>'
+          +'<span class="dp-also-note">Now: '+esc(names(was)||'no crew yet')+(diff.length?' · '+esc(diff.join(', ')):' · no change')+'</span>'
+          +(busy.length?'<span class="dp-also-warn">⚠ Already on another job that day: '+esc(busy.join(', '))+'</span>':'')+'</span></label>';
+      }).join('')
+      +(all.length>list.length?'<div class="dp-also-note">Showing the next 25 of '+all.length+' days.</div>':'')+'</div>';
+  }
+  function alsoTicked(){ return (modal&&modal.type==='assign'&&modal.also)?Object.keys(modal.also):[]; }
+  // Saves this job and the ticked days together. Returns true when the popup should close.
+  async function saveCrewDays(id){
+    const m=modal, j=jobById(id); if(!j) return true;
+    const lead=(j.lead||[]).slice(), technicians=(j.technicians||[]).slice();
+    const token=await getApiToken();
+    const res=await fetch('/api/dispatch/crew-batch',{method:'PUT',headers:{'Content-Type':'application/json','X-Jetcity-Authorization':'Bearer '+token},
+      body:JSON.stringify({lead:lead,technicians:technicians,jobs:[{jobId:id}].concat(Object.keys(m.also).map(k=>({jobId:k,was:m.also[k].was})))})});
+    if(!res.ok){ let t='HTTP '+res.status; try{ const b=await res.json(); if(b&&b.error) t=b.error; }catch(_){} throw new Error(t); }
+    const out=await res.json(), un=out.unresolved||[];
+    (out.saved||[]).forEach(k=>{ const x=jobById(k); if(x){ x.lead=lead.filter(n=>un.indexOf(n)<0); x.technicians=technicians.filter(n=>un.indexOf(n)<0); } delete m.also[k]; });
+    if((out.saved||[]).indexOf(id)>=0) m.orig={lead:(jobById(id).lead||[]).slice(),technicians:(jobById(id).technicians||[]).slice()};
+    const bad=(out.failed||[]).map(f=>{ const x=jobById(f.jobId); return (x?shortDayLabel(x.date):f.jobId)+': '+f.reason; });
+    if(!out.syncFailed){ try{ await reloadDispatch(); }catch(_){} }
+    (out.failed||[]).forEach(f=>{ const x=jobById(f.jobId); if(x&&m.also[f.jobId]) m.also[f.jobId].was={lead:(x.lead||[]).slice(),technicians:(x.technicians||[]).slice()}; });
+    if(!bad.length&&!un.length){
+      jcNotify('Crew saved on '+out.saved.length+' day'+(out.saved.length===1?'':'s')+(out.syncFailed?'. The board will catch up shortly.':'.'),{kind:'ok'});
+      return true;
+    }
+    m.problem=(un.length?'No email on file for: '+un.join(', ')+' — couldn’t add. ':'')+(bad.length?'Not saved — '+bad.join('; ')+'. ':'')+'Saved: '+(out.saved||[]).length+'.';
+    return false;
+  }
   function assignModal(id){
     const j=jobById(id); if(!j) return '';
     const dayLabel=(function(){ const di=dayIndexOfDate(j.date); return di>=0&&di<=6?DAYS[di]:''; })();
@@ -9519,8 +9574,8 @@ const JCITDispatch=(function(){
       }
     }
     return overlay('Assign crew · '+esc(j.project)+(dayLabel?' · '+dayLabel:''),
-      `<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Tap a name to add or remove from the crew. ★ marks the lead. People available on this job's date are listed first, based on what each person submitted under "My availability". A ⚠ flag means they're already on another job that day. <b>Changes save when you click Save crew.</b></div>${suggHtml}<div class="dp-assign-list">${rows||'<div style="font-size:13px;color:var(--text3)">No active crew.</div>'}</div>`,
-      `<span id="dp-assign-msg" style="font-size:12px;color:var(--text3);align-self:center"></span><div style="display:flex;gap:8px"><button class="btn btn-sm" data-dpact="close">Cancel</button><button class="btn btn-primary btn-sm" data-dpact="assign-save" data-id="${j.id}">Save crew</button></div>`);
+      `<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Tap a name to add or remove from the crew. ★ marks the lead. People available on this job's date are listed first, based on what each person submitted under "My availability". A ⚠ flag means they're already on another job that day. <b>Changes save when you click Save crew.</b></div>${suggHtml}<div class="dp-assign-list">${rows||'<div style="font-size:13px;color:var(--text3)">No active crew.</div>'}</div>${alsoHtml(j)}`,
+      `<span id="dp-assign-msg" style="font-size:12px;color:var(--text3);align-self:center"></span><div style="display:flex;gap:8px"><button class="btn btn-sm" data-dpact="close">Cancel</button><button class="btn btn-primary btn-sm" data-dpact="assign-save" data-id="${j.id}">Save crew${alsoTicked().length?' (+'+alsoTicked().length+' day'+(alsoTicked().length===1?'':'s')+')':''}</button></div>`);
   }
   function rosterModal(){
     const rows=state.workers.map(w=>`<div class="dp-assign-row"><span class="dp-assign-name" style="cursor:default">${esc(w.name)}${w.active?'':' <span style="color:var(--text3)">(inactive)</span>'}</span></div>`).join('');
@@ -9582,7 +9637,11 @@ const JCITDispatch=(function(){
     const root=document.getElementById('dp-modal-root'); if(!root) return;
     if(!modal){ root.innerHTML=''; afterModalClosed(); return; }
     if(modal.type==='job'){ root.innerHTML=jobModal(modal.job); renderPendingAtts(); renderDupWarning(); }
-    else if(modal.type==='assign') root.innerHTML=assignModal(modal.id);
+    else if(modal.type==='assign'){
+      const bd=root.querySelector('.dp-modal-bd'), top=bd?bd.scrollTop:0; // ticking a day far down must not jump to the top
+      root.innerHTML=assignModal(modal.id);
+      const nb=root.querySelector('.dp-modal-bd'); if(nb) nb.scrollTop=top;
+    }
     else if(modal.type==='roster') root.innerHTML=rosterModal();
     else if(modal.type==='data') root.innerHTML=dataModal();
     else if(modal.type==='detail'){ root.innerHTML=detailModal(modal.job); fillCrewContacts(root); }
@@ -9866,10 +9925,18 @@ const JCITDispatch=(function(){
         if(!(await assignWarnOk(id))){ if(m) m.saving=false; btn.disabled=false; btn.textContent=orig; if(msg) msg.textContent=''; return; }
         btn.textContent='Saving…'; if(msg) msg.textContent='Saving…';
         try{
+          if(m&&m.also&&Object.keys(m.also).length){
+            const done=await saveCrewDays(id);
+            m.saving=false;
+            if(modal===m){ if(done) modal=null; renderModalRoot(); }
+            refreshActiveView();
+            if(!done){ const m3=document.getElementById('dp-assign-msg'); if(m3){ m3.style.color='var(--red)'; m3.textContent=m.problem; } }
+            return;
+          }
           const res=await saveCrewAwait(id);
           const un=(res&&res.unresolved)||[];
           if(m) m.orig={lead:(jobById(id).lead||[]).slice(),technicians:(jobById(id).technicians||[]).slice()};
-          if(un.length){ const j=jobById(id); if(j){ j.lead=(j.lead||[]).filter(n=>un.indexOf(n)<0); j.technicians=(j.technicians||[]).filter(n=>un.indexOf(n)<0); } if(m) m.orig={lead:(jobById(id).lead||[]).slice(),technicians:(jobById(id).technicians||[]).slice()}; renderModalRoot(); refreshActiveView(); const m2=document.getElementById('dp-assign-msg'); if(m2){ m2.style.color='var(--red)'; m2.textContent='No email on file for: '+un.join(', ')+' — couldn’t add. Others saved.'; } return; }
+          if(un.length){ if(m) m.saving=false; const j=jobById(id); if(j){ j.lead=(j.lead||[]).filter(n=>un.indexOf(n)<0); j.technicians=(j.technicians||[]).filter(n=>un.indexOf(n)<0); } if(m) m.orig={lead:(jobById(id).lead||[]).slice(),technicians:(jobById(id).technicians||[]).slice()}; renderModalRoot(); refreshActiveView(); const m2=document.getElementById('dp-assign-msg'); if(m2){ m2.style.color='var(--red)'; m2.textContent='No email on file for: '+un.join(', ')+' — couldn’t add. Others saved.'; } return; }
           if(m) m.saving=false;
           if(modal===m){ modal=null; renderModalRoot(); } // only close the popup this save belongs to
           refreshActiveView();
@@ -9975,6 +10042,14 @@ const JCITDispatch=(function(){
   }
   function onChange(e){
     if(e.target&&e.target.id==='dp-status'){ statusChosen(e.target); return; }
+    if(e.target&&e.target.classList&&e.target.classList.contains('dp-also-cb')){
+      if(!modal||modal.type!=='assign') return;
+      const k=e.target.getAttribute('data-id'), o=jobById(k);
+      if(!modal.also) modal.also={};
+      if(modal.saving){ e.target.checked=!e.target.checked; return; }
+      if(e.target.checked&&o) modal.also[k]={was:{lead:(o.lead||[]).slice(),technicians:(o.technicians||[]).slice()}}; else delete modal.also[k];
+      renderModalRoot(); return;
+    }
     if(e.target&&e.target.id==='dpf-date'){ renderDupWarning(); if(pendingCrew.open) renderNewCrewBox(); return; }
     if(e.target&&e.target.id==='dpf-crew-day'){
       // Multi-day crew picker: switch between "all days" and one day's own crew

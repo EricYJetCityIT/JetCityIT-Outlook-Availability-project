@@ -1,9 +1,79 @@
 const { app } = require('@azure/functions');
 const { requireUser, requireEditor, authErrorResponse } = require('../lib/auth');
-const { fetchSheet, resolveColumns, updateJobCrew } = require('../lib/smartsheet');
+const { fetchSheet, resolveColumns, updateJobCrew, crewCells, putRows, getSheetId, transformSheetToDispatch } = require('../lib/smartsheet');
 const { runSync } = require('./smartsheetSync');
 const { listUsers, matchDirectoryUser } = require('../lib/graph');
 const { audit } = require('../lib/audit');
+
+// Name -> email for writing contacts. Smartsheet's contactOptions is only its "suggested contacts", so it
+// misses people who are on the roster but not recently suggested. A name with no email would silently be
+// DROPPED from the cell, so fall back to the company directory; names still unresolved are returned so the
+// page can say so.
+async function crewEmails(sheet, names, context) {
+  const { emailToName } = resolveColumns(sheet);
+  const nameToEmail = new Map();
+  emailToName.forEach((name, email) => nameToEmail.set(name, email));
+  const needDir = [...new Set(names)].filter((n) => !nameToEmail.get(n));
+  const unresolved = [];
+  if (needDir.length) {
+    let dir = [];
+    try { dir = await listUsers(); } catch (e) { context.error('jobCrew directory lookup failed:', e); }
+    needDir.forEach((n) => {
+      const email = matchDirectoryUser(n, dir);
+      if (email) nameToEmail.set(n, email);
+      else unresolved.push(n);
+    });
+  }
+  return { nameToEmail, unresolved };
+}
+
+const nameList = (a) => Array.isArray(a) && a.length <= 40 && a.every((n) => typeof n === 'string' && n.length <= 80);
+const sameSet = (a, b) => JSON.stringify([...new Set(a || [])].sort()) === JSON.stringify([...new Set(b || [])].sort());
+
+// The same crew on several jobs (a project's other days): one sheet read, one write and one re-sync, so each
+// person gets a single alert. A day whose crew is no longer what the manager was shown (`was`) is left alone.
+app.http('jobCrewBatch', {
+  methods: ['PUT'],
+  authLevel: 'anonymous',
+  route: 'dispatch/crew-batch',
+  handler: async (request, context) => {
+    try {
+      const user = await requireUser(request);
+      requireEditor(user);
+      const body = await request.json().catch(() => null);
+      const items = body && Array.isArray(body.jobs) ? body.jobs : [];
+      if (!body || !nameList(body.lead) || !nameList(body.technicians) || !items.length || items.length > 26
+        || !items.every((i) => i && /^ss-\d{5,}$/.test(String(i.jobId || '')) && (!i.was || (nameList(i.was.lead) && nameList(i.was.technicians))))
+        || new Set(items.map((i) => i.jobId)).size !== items.length) {
+        return { status: 400, jsonBody: { error: 'Send lead, technicians and up to 26 jobs' } };
+      }
+      const sheet = await fetchSheet();
+      const { COLUMNS } = resolveColumns(sheet);
+      const { nameToEmail, unresolved } = await crewEmails(sheet, [...body.lead, ...body.technicians], context);
+      const current = new Map(transformSheetToDispatch(sheet).jobs.map((j) => [j.id, j]));
+      const rows = [], saved = [], failed = [];
+      for (const i of items) {
+        const job = current.get(i.jobId);
+        if (!job) failed.push({ jobId: i.jobId, reason: 'it is no longer on the calendar' });
+        else if (job.cancelled) failed.push({ jobId: i.jobId, reason: 'it has been cancelled' });
+        else if (i.was && !(sameSet(job.lead, i.was.lead) && sameSet(job.technicians, i.was.technicians))) failed.push({ jobId: i.jobId, reason: 'its crew was changed by someone else' });
+        else {
+          rows.push({ id: Number(i.jobId.slice(3)), cells: crewCells(COLUMNS.lead.id, COLUMNS.technicians.id, body.lead, body.technicians, nameToEmail) });
+          saved.push(i.jobId);
+        }
+      }
+      let syncFailed = false;
+      if (rows.length) {
+        await putRows(getSheetId(), rows); // all of these rows or none
+        saved.forEach((id) => audit(context, user, 'dispatch.jobCrew.update', { jobId: id.slice(3), lead: body.lead.length, technicians: body.technicians.length, unresolved: unresolved.length, batch: saved.length }));
+        try { await runSync(context, true); } catch (e) { syncFailed = true; context.error('sync after crew batch failed:', e); }
+      }
+      return { jsonBody: { saved, failed, unresolved, syncFailed } };
+    } catch (e) {
+      return authErrorResponse(e, context);
+    }
+  },
+});
 
 // The one write path back into Smartsheet, deliberately narrow: only the
 // lead/technician assignment on an existing job. Everything else about a
@@ -25,28 +95,8 @@ app.http('jobCrew', {
       const technicianNames = Array.isArray(body.technicians) ? body.technicians : [];
 
       const sheet = await fetchSheet();
-      const { COLUMNS, emailToName } = resolveColumns(sheet);
-      const nameToEmail = new Map();
-      emailToName.forEach((name, email) => nameToEmail.set(name, email));
-
-      // Smartsheet's contactOptions is only its "suggested contacts", so it
-      // misses people who are on the roster but not recently suggested (e.g.
-      // Eve N, Luke Peterson). updateJobCrew would silently DROP any name it
-      // can't map to an email, so fall back to the company directory for those
-      // — otherwise "add crew" appears to not save. Names still unresolved
-      // (no directory match) are returned so the UI can say so.
-      const allNames = [...new Set([...leadNames, ...technicianNames])];
-      const needDir = allNames.filter((n) => !nameToEmail.get(n));
-      const unresolved = [];
-      if (needDir.length) {
-        let dir = [];
-        try { dir = await listUsers(); } catch (e) { context.error('jobCrew directory lookup failed:', e); }
-        needDir.forEach((n) => {
-          const email = matchDirectoryUser(n, dir);
-          if (email) nameToEmail.set(n, email);
-          else unresolved.push(n);
-        });
-      }
+      const { COLUMNS } = resolveColumns(sheet);
+      const { nameToEmail, unresolved } = await crewEmails(sheet, [...leadNames, ...technicianNames], context);
 
       await updateJobCrew(rowId, COLUMNS.lead.id, COLUMNS.technicians.id, leadNames, technicianNames, nameToEmail);
 

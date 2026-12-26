@@ -284,7 +284,8 @@ function resolveColumns(sheet) {
 //    is always sent explicitly alongside the email, never omitted.
 // 2. Sending `objectValue: {values: []}` to clear a cell was rejected by
 //    Smartsheet — clearing a cell requires `value: null` instead.
-async function updateJobCrew(rowId, leadColumnId, technicianColumnId, leadNames, technicianNames, nameToEmail) {
+// The two crew cells for one job row (shared by the single save and the several-days save).
+function crewCells(leadColumnId, technicianColumnId, leadNames, technicianNames, nameToEmail) {
   const toContacts = (names) =>
     names
       .map((n) => ({ name: n, email: nameToEmail.get(n) }))
@@ -298,12 +299,11 @@ async function updateJobCrew(rowId, leadColumnId, technicianColumnId, leadNames,
       : { columnId, value: null };
   };
 
-  const body = [
-    {
-      id: rowId,
-      cells: [toCell(leadColumnId, leadNames), toCell(technicianColumnId, technicianNames)],
-    },
-  ];
+  return [toCell(leadColumnId, leadNames), toCell(technicianColumnId, technicianNames)];
+}
+
+async function updateJobCrew(rowId, leadColumnId, technicianColumnId, leadNames, technicianNames, nameToEmail) {
+  const body = [{ id: rowId, cells: crewCells(leadColumnId, technicianColumnId, leadNames, technicianNames, nameToEmail) }];
 
   const res = await fetch(`${SMARTSHEET_API_BASE}/sheets/${getSheetId()}/rows`, {
     method: 'PUT',
@@ -1382,6 +1382,7 @@ module.exports = {
   fetchSheet,
   addSheetAttachment,
   getSheetId,
+  crewCells,
   deleteSheetAttachment,
   fetchAllWorkspaces,
   searchSheets,
