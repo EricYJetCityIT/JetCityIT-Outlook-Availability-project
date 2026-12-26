@@ -12,7 +12,7 @@ const { getContainer } = require('../lib/cosmos');
 const ID = 'sitetheme';
 // The themes that may be applied to everyone. A theme the page has (holiday.js) but that is not listed here can be
 // previewed by an editor and not applied.
-const THEMES = ['original', 'christmas', 'newyear', 'valentine', 'stpatricks', 'easter', 'july4'];
+const THEMES = ['original', 'christmas', 'newyear', 'valentine', 'stpatricks', 'easter', 'july4', 'halloween'];
 // Before anyone has chosen: the Christmas theme that was already running, ending as announced.
 const DEFAULT = { theme: 'christmas', start: '', end: '2026-12-30', upcoming: [] };
 
