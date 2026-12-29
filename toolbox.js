@@ -31,6 +31,7 @@
         if (!(await o.store.all()).some((i) => i.clientId === item.clientId && i.owner === me)) continue;
         try {
           inFlight = item.clientId;
+          changed();
           await o.send(item, retry);
           await o.store.remove(item.clientId);
           changed();
@@ -132,7 +133,6 @@
     return new Promise((resolve, reject) => {
       const tx = d.transaction(store, mode), req = fn(tx.objectStore(store));
       tx.oncomplete = () => resolve(req ? req.result : undefined);
-      tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error('Could not save'));
     });
   }
@@ -175,6 +175,7 @@
     let items = [];
     try { items = await queue.mine(); } catch (_) { /* cannot read: show nothing */ }
     if (my !== barSeq || !document.body) return;
+    if (items.length && document.getElementById('cw-unsent')) paintUnsent(items); // an open Details list stays true
     let bar = document.getElementById('cw-bar');
     if (!items.length) { if (bar) bar.remove(); closeIf('cw-unsent'); return; }
     if (!bar) { bar = document.createElement('div'); bar.id = 'cw-bar'; bar.setAttribute('role', 'status'); document.body.appendChild(bar); }
@@ -185,8 +186,12 @@
   async function showUnsent() {
     const items = await queue.mine().catch(() => []);
     if (!items.length) return;
-    const d = dialog('cw-unsent', 'Waiting to send', '');
-    d.body.innerHTML = items.map((i) => '<div class="cw-item"><b>' + x(TYPES[i.type] || i.type) + '</b><div class="cw-sub">' + x(i.project) + ' · ' + x(when(i.capturedAt)) + '</div><div>' + x(i.note) + '</div>'
+    dialog('cw-unsent', 'Waiting to send', '');
+    paintUnsent(items);
+  }
+  function paintUnsent(items) {
+    const body = document.querySelector('#cw-unsent .dp-modal-bd');
+    if (body) body.innerHTML = items.map((i) => '<div class="cw-item"><b>' + x(TYPES[i.type] || i.type) + '</b><div class="cw-sub">' + x(i.project) + ' · ' + x(when(i.capturedAt)) + '</div><div>' + x(i.note) + '</div>'
       + (i.error ? '<div class="cw-err">' + x(i.error) + '</div>' : '') + (queue.sending() === i.clientId ? '<div class="cw-sub">Sending now…</div>' : '<div class="cw-acts"><button type="button" class="btn btn-sm" data-cw="discard" data-id="' + x(i.clientId) + '">Delete this report</button></div>') + '</div>').join('');
   }
 
@@ -563,6 +568,7 @@
   }
   async function editGuide(id) {
     if (id && navigator.onLine !== false) await loadGuides(() => {}, true); // edit the newest text, not a saved copy
+    if (id && !document.getElementById('cw-guide')) return; // closed while loading
     const g = id ? (st.guides || []).find((q) => q.id === id) : null;
     if (id && !g) return;
     let guideId = id || '', changed = false, rev = (g && g.rev) || 0;
@@ -713,7 +719,10 @@
       else note('Reports sent.');
     } else if (act === 'unsent') showUnsent();
     else if (act === 'discard') {
-      if (await jcConfirm({ title: 'Delete this unsent report?', body: 'It has not reached anyone.', yes: 'Delete', no: 'Keep', danger: true })) { await queue.discard(id); closeIf('cw-unsent'); showUnsent(); }
+      if (await jcConfirm({ title: 'Delete this unsent report?', body: 'It has not reached anyone.', yes: 'Delete', no: 'Keep', danger: true })) {
+        if (queue.sending() === id) { note('That report is being sent right now.', 'info'); return; }
+        await queue.discard(id); closeIf('cw-unsent'); showUnsent();
+      }
     } else if (act === 'zoom') zoom(id);
     else if (act === 'tip-add') {
       const inp = el.parentElement.querySelector('.cw-tip-new'), text = inp ? inp.value.trim() : '';
@@ -733,7 +742,7 @@
     else if (act === 'gear-del') gearDelete(id);
     else if (act === 'guide') openGuide(id);
     else if (act === 'guide-new') editGuide('');
-    else if (act === 'guide-edit') editGuide(id);
+    else if (act === 'guide-edit') { if (!el.disabled) { el.disabled = true; el.textContent = 'Opening…'; editGuide(id); } }
     else if (act === 'jr-filter') { jr.all = el.getAttribute('data-all') === '1'; showReports(); }
     else if (act === 'resolve') resolveReport(id, el.getAttribute('data-to') === '1');
   });
