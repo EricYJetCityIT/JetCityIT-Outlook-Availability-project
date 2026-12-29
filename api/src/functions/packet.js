@@ -8,6 +8,7 @@ const { jobDay } = require('../lib/jobAlerts');
 const { mondayOf } = require('../lib/assignCheck');
 const { buildPackets, attachTravel, isDay, MAX_PEOPLE } = require('../lib/packet');
 const { planNameKeys } = require('../lib/planNames');
+const { loadPacketExtras } = require('../lib/crewTools');
 
 // GET /api/packet?date=YYYY-MM-DD                -> the signed-in person's own day packet
 // GET /api/packet?date=YYYY-MM-DD&name=Full Name  -> one person's packet (editors only)
@@ -50,16 +51,17 @@ app.http('packet', {
 
       // Project plans (newest first) and hand-made Smartsheet links: both already readable by any signed-in person.
       const need = new Set(dayJobs.map((j) => String(j.project || '').trim().toLowerCase()).filter(Boolean));
-      const [{ resources: plans }, { resources: linkDocs }] = await Promise.all([
+      const [{ resources: plans }, { resources: linkDocs }, extras] = await Promise.all([
         dispatch.items.query({
           query: 'SELECT c.id, c.project, c.linkedProjects, c.managers, c.leads, c.scope, c.requirements, c.disconnect, c.reconnect, c.maps, c.sheet, c.attachments, c.updatedAt FROM c WHERE STARTSWITH(c.id, @p) ORDER BY c.updatedAt DESC',
           parameters: [{ name: '@p', value: 'plan:' }],
         }).fetchAll(),
         dispatch.items.query({ query: 'SELECT c.jobId, c.sheet FROM c WHERE STARTSWITH(c.id, @p)', parameters: [{ name: '@p', value: 'joblink:' }] }).fetchAll(),
+        loadPacketExtras(dispatch, context), // site tips, hazards, guides; never fails the packet
       ]);
       const links = {};
       linkDocs.forEach((r) => { if (r.jobId && r.sheet && r.sheet.id) links[r.jobId] = r.sheet; });
-      const out = buildPackets({ jobs, date, names, plans: plans.filter((p) => planNameKeys(p).some((k) => need.has(k))), links });
+      const out = buildPackets({ jobs, date, names, plans: plans.filter((p) => planNameKeys(p).some((k) => need.has(k))), links, extras });
 
       // Drive times between back-to-back jobs (cached, budgeted, skipped without a Maps key).
       let travel = { enabled: geo.enabled(), partial: false };

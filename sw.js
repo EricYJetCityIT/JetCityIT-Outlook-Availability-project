@@ -17,7 +17,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
   // Save the app itself on the first visit, so it can open with no signal (and show the saved day packets).
   event.waitUntil(caches.open(CACHE).then((cache) => Promise.all(
-    ['/', '/vendor/msal-browser-2.38.3.min.js', '/tmobile-report.js', '/holiday.js', '/holiday.css', '/logo.png'].map((u) => cache.add(u).catch(() => {})),
+    ['/', '/vendor/msal-browser-2.38.3.min.js', '/tmobile-report.js', '/toolbox.js', '/holiday.js', '/holiday.css', '/logo.png'].map((u) => cache.add(u).catch(() => {})),
   )).catch(() => {}));
 });
 

@@ -7,10 +7,12 @@ const W = require('./workload');
 const { jobDay } = require('./jobAlerts');
 const { normNameKey } = require('./nameKey');
 const { planNameKeys } = require('./planNames');
+const { parseSite, matches } = require('./siteKey');
 
 const MAX_NOTES = 2000;
 const MAX_TEXT = 1500;
 const MAX_PEOPLE = 60;
+const MAX_SITE_ITEMS = 8, MAX_GUIDES = 5;
 const projKey = (p) => String(p || '').trim().toLowerCase();
 const cut = (s, n) => String(s == null ? '' : s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+/g, '').trim().slice(0, n);
 const fmt = (m) => { if (m == null) return ''; const h = Math.floor(m / 60) % 24, mm = m % 60; return `${((h + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -44,6 +46,27 @@ function planByProject(plans) {
   return m;
 }
 
+// Tips, open hazards and project guides (from lib/crewTools loadPacketExtras) -> a lookup per job. Text only.
+function extrasFor(extras) {
+  const x = extras || {};
+  const newest = (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  const prep = (list) => (list || []).slice().sort(newest).map((d) => ({ d, site: parseSite(d.address) }));
+  const tips = prep(x.tips), hazards = prep((x.hazards || []).filter((h) => h.type === 'hazard' && !h.resolved));
+  const guides = (x.guides || []).slice().sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  return (j) => {
+    const site = parseSite(j.address), pk = projKey(j.project);
+    const here = (list) => list.filter((e) => matches(site, e.site)).slice(0, MAX_SITE_ITEMS).map((e) => e.d);
+    return {
+      site: {
+        tips: here(tips).map((t) => ({ text: cut(t.text, 500), by: cut(t.byName, 120) })),
+        hazards: here(hazards).map((h) => ({ note: cut(h.note, 600), by: cut(h.byName, 120), at: h.createdAt || '' })),
+      },
+      guides: pk ? guides.filter((g) => (g.projects || []).some((p) => projKey(p) === pk)).slice(0, MAX_GUIDES)
+        .map((g) => ({ id: String(g.id).replace(/^guide:/, ''), title: cut(g.title, 120), steps: cut(g.steps, 4000), mistakes: cut(g.mistakes, 2000) })) : [],
+    };
+  };
+}
+
 // One job -> the packet's card. `plan` is the project's plan (or undefined), `link` a hand-linked Smartsheet for this job.
 function jobCard(j, name, plan, link) {
   const dur = W.parseHours(j.duration), start = W.parseTimeOfDay(j.startTime), hours = dur == null ? W.THRESHOLDS.DEFAULT_JOB_HOURS : dur;
@@ -63,8 +86,9 @@ function jobCard(j, name, plan, link) {
 
 // state jobs, the day, the people to build for, plans, hand-made links -> { date, packets: [{ name, jobs:[card], totalHours }] }.
 // `names` are exact crew names; a person with no job that day gets an empty packet. Pure.
-function buildPackets({ jobs, date, names, plans, links }) {
+function buildPackets({ jobs, date, names, plans, links, extras }) {
   const planFor = planByProject(plans);
+  const crewInfo = extrasFor(extras);
   const dayJobs = (jobs || []).filter((j) => !j.cancelled && jobDay(j.date) === date);
   const packets = names.slice(0, MAX_PEOPLE).map((name) => {
     const k = normNameKey(name);
@@ -73,7 +97,7 @@ function buildPackets({ jobs, date, names, plans, links }) {
       const x = W.parseTimeOfDay(a.startTime), y = W.parseTimeOfDay(b.startTime);
       return (x == null ? 1e9 : x) - (y == null ? 1e9 : y) || String(a.project).localeCompare(String(b.project));
     });
-    const cards = mine.map((j) => jobCard(j, name, planFor.get(projKey(j.project)), links && links[j.id]));
+    const cards = mine.map((j) => ({ ...jobCard(j, name, planFor.get(projKey(j.project)), links && links[j.id]), ...crewInfo(j) }));
     return { name, date, jobs: cards, totalHours: Math.round(cards.reduce((n, c) => n + c.hours, 0) * 10) / 10 };
   });
   return { date, packets };

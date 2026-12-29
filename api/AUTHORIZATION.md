@@ -210,3 +210,21 @@ if (!me.isEditor) document.body.classList.add('read-only'); // CSS hides .editor
   reload (within about a minute); remove them → the tab is gone and `/api/jobsheet/*` is 403.
   As an editor who was only added from the page: no Access tab, `/api/access` is **403**.
   As a plain tech: `/api/access` is **403**.
+
+## Crew tools (/api/crew)
+
+The base rules are in `api/src/lib/auth.js`: every route needs a signed-in company account (`requireUser`), and
+"editors" may change shared data (`requireEditor`). This page lists who may do what under `/api/crew`. Names and
+emails on anything saved come from the sign-in token, never from the request body.
+
+| Route | Any signed-in person | Limited to |
+|---|---|---|
+| `GET crew/site` | tips and open hazards for an address | |
+| `crew/tips` | add a tip | edit or delete: the author or an editor |
+| `crew/problems` | send a report; list their own | list everyone's and resolve / reopen: editors |
+| `GET crew/photo/{id}` | hazard photos, guide photos, photos on their own reports | other reports' photos: editors |
+| `crew/gear` | list; take, return their own, broken / fixed, low / restocked; `take` with `force` | add or delete items, return for someone else: editors |
+| `crew/guides` and their photos | read | write: editors, or a lead on a job in the schedule (refused when two roster names match the same person key) |
+
+The day packet (`GET /api/packet`) keeps its own rules and additionally carries, as text, the site tips, open
+hazard notes and project guides for each job on it.

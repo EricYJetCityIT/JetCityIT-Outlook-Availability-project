@@ -1484,6 +1484,7 @@ button.tm-stat.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(-
 </style>
 <script src="/vendor/msal-browser-2.38.3.min.js" integrity="sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU"></script>
 <script src="/tmobile-report.js"></script>
+<script src="/toolbox.js"></script>
 <script>
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(e=>console.error('SW registration failed:',e))});
@@ -1693,6 +1694,10 @@ if('serviceWorker' in navigator){
       <svg width="14" height="14" fill="none" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px"><rect x="3" y="4" width="18" height="18" rx="2" stroke="currentColor" stroke-width="2"/><path d="M3 9h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="14.5" r="1.3" fill="currentColor"/><circle cx="12" cy="14.5" r="1.3" fill="currentColor"/><circle cx="16" cy="14.5" r="1.3" fill="currentColor"/></svg>
       Crew calendar
     </button>
+    <button class="tab" id="tab-toolbox" onclick="switchTab('toolbox')">
+      <svg width="14" height="14" fill="none" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px"><rect x="3" y="8" width="18" height="12" rx="2" stroke="currentColor" stroke-width="2"/><path d="M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3M3 13h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      Toolbox
+    </button>
     <button class="tab" id="tab-manager" onclick="switchTab('manager')">
       <svg width="14" height="14" fill="none" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px"><rect x="3" y="3" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="2"/></svg>
       Manager view<span class="mgr-badge" id="tab-mgr-badge" style="display:none"></span>
@@ -1721,6 +1726,9 @@ if('serviceWorker' in navigator){
        plan with a clickable pin per desk, matched to a job sheet's rows + live
        QA photos. Rendered by renderFloormap(); data from /api/floormaps. -->
   <div class="view" id="view-floormap"><div id="fm-ppnav"></div><div id="fm-root"></div></div>
+
+  <!-- TOOLBOX VIEW (everyone): shared gear and photo guides, drawn by toolbox.js -->
+  <div class="view" id="view-toolbox"><div id="tb-root"></div></div>
 
   <!-- JOB SHEETS VIEW (private "Testers" group only — TESTER_UPNS). Phase 1 is
        app-side only: no Smartsheet connection yet. This view is the gated shell
@@ -2359,6 +2367,7 @@ function switchTab(id){
   if(id==='floormap'){ ppView='floorplans'; var fmNav=document.getElementById('fm-ppnav'); if(fmNav) fmNav.innerHTML='<div class="section-head"><div><h1>Project Planning</h1><p>Floor plans with a pin per desk, matched to a job sheet’s rows and live photos.</p></div></div>'+ppNavHtml(); }
   if(id==='manager')renderManager();
   if(id==='crew')renderCrewView();
+  if(id==='toolbox'&&window.CrewTools)CrewTools.showTab();
   if(id==='planning')renderPlanning();
   if(id==='jobsheet')renderJobsheet();
   if(id==='floormap')renderFloormap();
@@ -7804,6 +7813,7 @@ function mgrSubTabsHtml(){
       <button class="mgr-sub-tab ${mgrMode==='tech'?'active':''}" onclick="setMgrMode('tech')">Tech tracking</button>`:''}${currentUserIsEditor?`
       <button class="mgr-sub-tab ${mgrMode==='feedback'?'active':''}" onclick="setMgrMode('feedback')">Feedback${fbBadgeHtml()}</button>
       <button class="mgr-sub-tab ${mgrMode==='swaps'?'active':''}" onclick="setMgrMode('swaps')">Swaps${swBadgeHtml()}</button>
+      <button class="mgr-sub-tab ${mgrMode==='jobreports'?'active':''}" onclick="setMgrMode('jobreports')">Job reports${window.CrewTools?CrewTools.badgeHtml():''}</button>
       <button class="mgr-sub-tab ${mgrMode==='problems'?'active':''}" onclick="setMgrMode('problems')">Problems</button>`:''}${currentUserIsAccessAdmin?`
       <button class="mgr-sub-tab ${mgrMode==='access'?'active':''}" onclick="setMgrMode('access')">Access</button>`:''}${currentUserIsEditor?`
       <button class="mgr-sub-tab ${mgrMode==='themes'?'active':''}" onclick="setMgrMode('themes')">Themes</button>`:''}
@@ -7815,6 +7825,7 @@ async function renderManager(){
   if(mgrMode==='feedback'&&!currentUserIsEditor) mgrMode='dispatch'; // Manager view people only
   if(mgrMode==='swaps'&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='problems'&&!currentUserIsEditor) mgrMode='dispatch';
+  if(mgrMode==='jobreports'&&!currentUserIsEditor) mgrMode='dispatch';
   if((mgrMode==='workload'||mgrMode==='capacity'||mgrMode==='staffing'||mgrMode==='badges')&&!currentUserIsEditor) mgrMode='dispatch';
   if(mgrMode==='access'&&!currentUserIsAccessAdmin) mgrMode='dispatch'; // Azure editors only
   if(mgrMode==='themes'&&!currentUserIsEditor) mgrMode='dispatch';
@@ -7883,6 +7894,13 @@ async function renderManager(){
     await JCITDispatch.ensureLoaded();
     el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="sw-root"></div>`;
     swmShow();
+    return;
+  }
+
+  if(mgrMode==='jobreports'){
+    subLbl.textContent='Job reports from the crew';
+    el.innerHTML=`<div style="margin-bottom:16px">${mgrSubTabsHtml()}</div><div id="jr-root"></div>`;
+    if(window.CrewTools) CrewTools.showReports();
     return;
   }
 
@@ -9630,6 +9648,7 @@ const JCITDispatch=(function(){
       `${j.cancelled?`<div style="display:inline-block;background:var(--red);color:#fff;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:3px 10px;border-radius:6px;margin-bottom:10px">🚫 Cancelled</div>`:''}
       <div class="dp-wk-job-line">🕒 ${esc(j.startTime||'TBD')}${j.duration?' · '+esc(j.duration)+' hrs':''}</div>
       ${locationLineHtml(j.address,mapUrl)}${etaRowHtml(j.id,j.address,j.date,j.cancelled)}
+      ${window.CrewTools?CrewTools.popupTopHtml(j):''}
       ${j.client?`<div class="dp-wk-job-line">🏢 ${esc(j.client)}</div>`:''}
       ${(()=>{ const es=effectiveJobSheet(j); if(!es) return ''; const s=es.sheet;
         return `<div class="dp-wk-job-line">📊 ${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name||'Smartsheet')} ↗</a>`:esc(s.name||'Smartsheet')}${es.fromPlan?' <span style="color:var(--text3);font-size:12px">(from project plan)</span>':''}</div>`; })()}
@@ -9647,8 +9666,9 @@ const JCITDispatch=(function(){
           </div>`
         : (j.notes?`<div class="dp-wk-job-line" style="color:var(--text3)">${esc(j.notes)}</div>`:'')}
       ${(j.attachments&&j.attachments.length)?`<div class="dp-wk-job-line" style="align-items:flex-start">${attListHtml(j.attachments)}</div>`:''}
-      ${(()=>{ const p=planLinksOf(j); return (p&&p.attachments&&p.attachments.length)?`<div class="dp-wk-job-line" style="align-items:flex-start">${attListHtml(p.attachments)} <span style="color:var(--text3);font-size:12px;white-space:nowrap">(from project plan)</span></div>`:''; })()}`,
-      `<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="${esc(reportUrl)}" target="_blank" rel="noopener">📝 Daily report</a><button class="btn btn-sm" data-dpact="planlink" data-id="${j.id}">📋 Project plan</button>${(currentUserIsPlanner&&!isManagerView)?`<button class="btn btn-sm" data-dpact="floormaplink" data-id="${j.id}">🗺️ Floor plan</button>`:''}${(j.address&&!isManagerView&&!isOnlineLocation(j.address))?`<button class="btn btn-sm" onclick="openParkingList(this.getAttribute('data-addr'))" data-addr="${esc(mapQuery(j.address))}">🅿️ Parking</button>`:''}${j.reportReceived?`<button class="btn btn-sm" data-dpact="viewreport" data-id="${j.id}">📄 View report</button>`:''}${(iAmOnCrew(j)&&!j.cancelled&&String(j.date||'')>=toISO(new Date()))?`<button class="btn btn-sm" data-dpact="swap-ask" data-id="${j.id}">🔄 Ask someone to cover</button>`:''}${isDispatch?`<button class="btn btn-sm" data-dpact="edit" data-id="${j.id}">✏️ Edit job</button><button class="btn btn-sm" data-dpact="assign-open" data-id="${j.id}">Assign crew</button>`:''}${isDispatch?(j.status==='Cancelled'?`<button class="btn btn-sm" data-dpact="cancel-job" data-id="${j.id}" data-status="">↩ Restore job</button>`:`<button class="btn btn-sm dp-btn-cancel" data-dpact="cancel-job" data-id="${j.id}" data-status="Cancelled">🚫 Cancel job</button>`):''}${isDispatch?`<button class="btn btn-sm dp-btn-danger" data-dpact="delete-open" data-id="${j.id}">🗑 Delete job</button>`:''}${isReports?(j.reportReceived?`<button class="btn btn-sm dp-btn-rpt-done" data-dpact="report-received" data-id="${j.id}" data-received="0">✓ Report complete</button>`:`<button class="btn btn-primary btn-sm" data-dpact="report-received" data-id="${j.id}" data-received="1">✓ Mark report complete</button>`):''}</div><button class="btn btn-sm" data-dpact="close">Close</button>`);
+      ${(()=>{ const p=planLinksOf(j); return (p&&p.attachments&&p.attachments.length)?`<div class="dp-wk-job-line" style="align-items:flex-start">${attListHtml(p.attachments)} <span style="color:var(--text3);font-size:12px;white-space:nowrap">(from project plan)</span></div>`:''; })()}
+      ${window.CrewTools?CrewTools.popupBottomHtml(j):''}`,
+      `<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="${esc(reportUrl)}" target="_blank" rel="noopener">📝 Daily report</a>${window.CrewTools?CrewTools.reportButtonHtml(j):''}<button class="btn btn-sm" data-dpact="planlink" data-id="${j.id}">📋 Project plan</button>${(currentUserIsPlanner&&!isManagerView)?`<button class="btn btn-sm" data-dpact="floormaplink" data-id="${j.id}">🗺️ Floor plan</button>`:''}${(j.address&&!isManagerView&&!isOnlineLocation(j.address))?`<button class="btn btn-sm" onclick="openParkingList(this.getAttribute('data-addr'))" data-addr="${esc(mapQuery(j.address))}">🅿️ Parking</button>`:''}${j.reportReceived?`<button class="btn btn-sm" data-dpact="viewreport" data-id="${j.id}">📄 View report</button>`:''}${(iAmOnCrew(j)&&!j.cancelled&&String(j.date||'')>=toISO(new Date()))?`<button class="btn btn-sm" data-dpact="swap-ask" data-id="${j.id}">🔄 Ask someone to cover</button>`:''}${isDispatch?`<button class="btn btn-sm" data-dpact="edit" data-id="${j.id}">✏️ Edit job</button><button class="btn btn-sm" data-dpact="assign-open" data-id="${j.id}">Assign crew</button>`:''}${isDispatch?(j.status==='Cancelled'?`<button class="btn btn-sm" data-dpact="cancel-job" data-id="${j.id}" data-status="">↩ Restore job</button>`:`<button class="btn btn-sm dp-btn-cancel" data-dpact="cancel-job" data-id="${j.id}" data-status="Cancelled">🚫 Cancel job</button>`):''}${isDispatch?`<button class="btn btn-sm dp-btn-danger" data-dpact="delete-open" data-id="${j.id}">🗑 Delete job</button>`:''}${isReports?(j.reportReceived?`<button class="btn btn-sm dp-btn-rpt-done" data-dpact="report-received" data-id="${j.id}" data-received="0">✓ Report complete</button>`:`<button class="btn btn-primary btn-sm" data-dpact="report-received" data-id="${j.id}" data-received="1">✓ Mark report complete</button>`):''}</div><button class="btn btn-sm" data-dpact="close">Close</button>`);
   }
   function renderModalRoot(){
     const root=document.getElementById('dp-modal-root'); if(!root) return;
@@ -9661,7 +9681,7 @@ const JCITDispatch=(function(){
     }
     else if(modal.type==='roster') root.innerHTML=rosterModal();
     else if(modal.type==='data') root.innerHTML=dataModal();
-    else if(modal.type==='detail'){ root.innerHTML=detailModal(modal.job); fillCrewContacts(root); }
+    else if(modal.type==='detail'){ root.innerHTML=detailModal(modal.job); fillCrewContacts(root); if(window.CrewTools) CrewTools.fill(root); }
     else if(modal.type==='swapask') root.innerHTML=swapAskModal(modal);
     else if(modal.type==='confirmdelete') root.innerHTML=confirmDeleteModal(modal.job);
   }
@@ -10305,6 +10325,7 @@ msalInstance.initialize()
       finishLogin(name);
     } else {
       pktSavedWipe(); // nobody is signed in on this device, so nobody's saved jobs stay on it
+      if(window.CrewTools) CrewTools.wipeCaches(); // saved guides and site tips too; unsent reports stay for their owner
     }
   }).catch(function(e){ console.error('MSAL init error:', e); });
 
@@ -11819,7 +11840,7 @@ function fbApplyCount(){
   ['tab-mgr-badge','mgr-fb-subbadge'].forEach(function(id){
     const el=document.getElementById(id); if(!el) return;
     // the top tab also counts swaps waiting for approval; the Feedback sub-tab only its own
-    const n=id==='tab-mgr-badge'?fbOpenCount+(typeof swApprovals==='number'?swApprovals:0):fbOpenCount, txt=n>99?'99+':String(n);
+    const n=id==='tab-mgr-badge'?fbOpenCount+(typeof swApprovals==='number'?swApprovals:0)+(window.CrewTools?CrewTools.openReports():0):fbOpenCount, txt=n>99?'99+':String(n);
     if(n>0){ el.textContent=txt; el.style.display=''; el.setAttribute('aria-label',n+' new'); } else { el.textContent=''; el.style.display='none'; el.removeAttribute('aria-label'); }
   });
 }
@@ -12208,7 +12229,11 @@ const TIP_LIB={
     'Day packets in Workload give each person (or everyone) a one-page packet for a day, ready to print.',
     'Assigning someone warns you first if it would mean overtime, a double booking or a drive that does not fit.',
     'In Assign crew, "Suggested crew" lists who is free and has the lightest week for that job. Nothing changes until you press Save crew.',
-    'Open any job to set its status.']}
+    'Open any job to set its status.']},
+  toolbox:{who:'all',title:'Toolbox',items:[
+    'Gear: tap "I have it" when you take something and "Returned" when it is back. Flag what is broken or running low.',
+    'Photo guides show how a job is done. The ones you have loaded open with no signal when "Stay signed in" is on.',
+    'On any job or day packet, "Report a problem" sends a note and a photo. With no signal it is kept on your phone and sent later.']}
 };
 function tipAllowed(t){ return t.who==='all'||(t.who==='editor'&&currentUserIsEditor); }
 function tipKey(){ return 'jcit-tips-v1:'+((msalAccount&&msalAccount.username)||'x'); }
@@ -12238,6 +12263,11 @@ function tourSteps(){
 // Add a new entry at the TOP of this list with each release. People who have never seen the welcome tour don't get it
 // (the tour is their introduction); everyone else sees only the releases newer than the last one they dismissed.
 const WHATS_NEW=[
+  {id:'2026-12-29',date:'Dec 29',items:[
+    {t:'Report a problem. Open a job or day packet to report damage, something missing or a hazard, with a photo. With no signal it is saved on your phone and sent later.'},
+    {t:'Site tips and hazards. Jobs now show what the crew knows about the address. Add your own tips (no door codes or passwords).'},
+    {t:'Toolbox. A new tab with the shared gear list and photo guides.'},
+    {who:'editor',t:'Manager view → Job reports lists what the crew reported, with photos, so you can mark each one done.'}]},
   {id:'2026-12-26b',date:'Dec 26',items:[
     {t:'Call and text your crew. Open a job or day packet to see Call and Text beside each name. On the day of a job you are on, there is also a ready "running late" text to the site contact.'},
     {t:'No signal? Your own day packets for the next few days are saved on your phone (with "Stay signed in" on).'},
@@ -12717,6 +12747,7 @@ function pktJobHtml(c){
     h+=pktRow('Where',(online?'💻 '+esc(addr):'<a href="'+esc(mapUrl)+'" data-map="'+esc(JCITDispatch.mapQuery(addr)||addr)+'" target="_blank" rel="noopener">📍 '+esc(addr)+'</a>')
       +((!online&&/\d/.test(addr))?'<div class="pkt-acts pkt-noprint"><button class="btn btn-sm" data-addr="'+esc(JCITDispatch.mapQuery(addr)||addr)+'" onclick="openParkingList(this.getAttribute(\'data-addr\'))">🅿️ Parking</button></div>':'')+etaRowHtml(c.id,addr,c.date,false,true));
   } else h+=pktRow('Where','<span class="pkt-meta">No address on the job yet</span>');
+  if(window.CrewTools) h+=CrewTools.packetHazardsHtml(c);
   const contacts=[];
   if(c.poc) contacts.push('<div>'+pktTel(c.poc)+' <span class="pkt-meta">(on site)</span> <span class="pkt-noprint">'+(c.status==='Cancelled'?'':lateTextHtml(c.poc,c.project,c.date,c.crew.map(m=>m.name)))+'</span></div>');
   if(c.clientMover) contacts.push('<div>'+esc(c.clientMover.name||c.clientMover.email)+(c.clientMover.name&&c.clientMover.email?' · '+esc(c.clientMover.email):'')+' <span class="pkt-meta">(client mover)</span></div>');
@@ -12735,6 +12766,7 @@ function pktJobHtml(c){
   const files=(c.attachments||[]).concat((pl&&pl.attachments)||[]);
   h+=pktRow('Links',links.length?'<div class="pkt-links">'+links.join('')+'</div>':'');
   h+=pktRow('Files',files.length?'<div class="pkt-links">'+files.map(function(a){ return '<a href="#" data-dpact="attachment" data-att-id="'+esc(String(a.id))+'" data-att-name="'+esc(a.name||'File')+'" data-att-mime="'+esc(a.mimeType||'')+'">'+ppAttIcon(a.mimeType)+' '+esc(a.name||'File')+'</a>'; }).join('')+'</div>':'');
+  if(window.CrewTools) h+=CrewTools.packetExtraHtml(c);
   h+='</div>';
   if(c.driveToNext){
     const t=c.driveToNext;
@@ -12778,6 +12810,7 @@ async function pktOpen(opts){
       body.querySelectorAll('.eta-row,.pkt-acts').forEach(x=>x.remove());
       body.querySelectorAll('[data-pkt="map"],[data-dpact="attachment"]').forEach(x=>{ const t=document.createElement('span'); t.textContent=x.textContent; x.replaceWith(t); });
     } else fillCrewContacts(body);
+    if(window.CrewTools) CrewTools.fill(body,{live:!pkt.multi,savedAt:savedAt});
     ov.querySelector('#pkt-print').disabled=!d.packets.length;
   };
   const saved=own?pktSavedRead()[opts.date]:null;
@@ -13460,7 +13493,7 @@ function authSyncUI(){
 // Changing it moves the sign-in to the other store (so nobody has to sign in again) and reloads once.
 function authSetStay(on){
   if(!!on===AUTH_STAY) return;
-  if(!on) pktSavedWipe();
+  if(!on){ pktSavedWipe(); if(window.CrewTools) CrewTools.wipeCaches(); }
   try{ flushPendingSave(); }catch(_){}
   try{ localStorage.setItem('jcit-stay',on?'1':'0'); }catch(_){}
   if(on) authCopy('sessionStorage','localStorage',false); else authCopy('localStorage','sessionStorage',true);
@@ -13472,6 +13505,8 @@ async function authSignOut(){
   try{ flushPendingSave(); for(let i=0;i<30&&saveInFlight;i++) await new Promise(r=>setTimeout(r,200)); }catch(_){}
   const waiting=Object.values(avqRead()), notSaved=waiting.some(e=>e.need==='db');
   if((waiting.length||saveInFlight) && !(await jcConfirm({title:notSaved?'Availability changes haven’t been saved':'The shared calendar isn’t updated yet',body:notSaved?'Signing out deletes what is waiting on this device.':'Your availability is saved, but signing out now leaves the shared calendar out of date until that week is saved again.',yes:'Sign out anyway',no:'Stay signed in',danger:true}))) return;
+  let unsent=0; try{ if(window.CrewTools) unsent=await CrewTools.unsentCount(); }catch(_){}
+  if(unsent && !(await jcConfirm({title:unsent+' problem report'+(unsent===1?' hasn’t':'s haven’t')+' been sent',body:'Signing out deletes '+(unsent===1?'it':'them')+' from this phone. Stay signed in and press Retry to send '+(unsent===1?'it':'them')+'.',yes:'Sign out anyway',no:'Stay signed in',danger:true}))) return;
   // changes queued on this phone (job sheet ticks and photos) belong to this person: warn, then drop them so the next person
   // to sign in can't send them under their own name
   let queued=[]; try{ queued=await jsOutboxAll(); }catch(_){}
@@ -13480,6 +13515,7 @@ async function authSignOut(){
   try{ if(typeof pushDisable==='function') await pushDisable(); }catch(_){} // this phone stops getting this person's job alerts
   try{ pktSavedWipe(); avqWrite({}); avqUI(); localStorage.removeItem('jc-pending-saves'); sessionStorage.removeItem('jc-me'); }catch(_){}
   try{ if(typeof fmWipeSaved==='function') await fmWipeSaved(); }catch(_){}
+  try{ if(window.CrewTools) await CrewTools.signOutWipe(); }catch(_){}
   try{ await msalInstance.logoutRedirect({ account: msalAccount, postLogoutRedirectUri: msalConfig.auth.redirectUri }); }
   catch(e){ try{ Object.keys(localStorage).filter(authIsMsalKey).forEach(function(k){ localStorage.removeItem(k); }); Object.keys(sessionStorage).filter(authIsMsalKey).forEach(function(k){ sessionStorage.removeItem(k); }); }catch(_){} location.reload(); }
 }
@@ -13516,6 +13552,7 @@ function finishLogin(name){
   loadMyRole();
   clogResume();
   authReplayStashed(); // edits that were waiting when the sign-in had to be renewed
+  if(window.CrewTools) CrewTools.signedIn(); // send problem reports kept on this phone, and save the photo guides
   // here rather than after the role loads: with no signal the role never arrives
   if(navigator.onLine===false) pktOfflineCard(true); else setTimeout(pktSync,4000);
 }
@@ -13563,7 +13600,7 @@ function dispatchPrefetch(){
 }
 function badgesStartLater(){
   clearTimeout(badgesTimer);
-  badgesTimer=setTimeout(function(){ if(currentUserIsEditor) fbStartPolling(); ntStartPolling(); },2500);
+  badgesTimer=setTimeout(function(){ if(currentUserIsEditor){ fbStartPolling(); if(window.CrewTools) CrewTools.startBadge(); } ntStartPolling(); },2500);
 }
 function applyMyRole(me){
   currentUserIsEditor=!!me.isEditor;
