@@ -2,6 +2,7 @@ const { app } = require('@azure/functions');
 const { requireUser, requireEditor, authErrorResponse } = require('../lib/auth');
 const { fetchSheet, resolveColumns, updateJobStatus } = require('../lib/smartsheet');
 const { runSync } = require('./smartsheetSync');
+const { normNameKey } = require('../lib/nameKey');
 const { audit } = require('../lib/audit');
 
 // Sets a job's Status in Smartsheet from the app's detail popup — currently the
@@ -35,7 +36,7 @@ app.http('jobStatus', {
 
       audit(context, user, 'dispatch.job.status', { jobId: rowId, status: status || '(cleared)' });
 
-      const result = await runSync(context, true);
+      const result = await runSync(context, true, { muteSelf: { key: normNameKey(user.name), jobId: 'ss-' + rowId, fields: ['status'] } });
       return { jsonBody: { ...result, status, saved: true } };
     } catch (e) {
       return authErrorResponse(e, context);

@@ -2,6 +2,7 @@ const { app } = require('@azure/functions');
 const { requireUser, requireEditor, authErrorResponse } = require('../lib/auth');
 const { updateJobFields, deleteJobRow } = require('../lib/smartsheet');
 const { runSync } = require('./smartsheetSync');
+const { normNameKey } = require('../lib/nameKey');
 const { audit } = require('../lib/audit');
 
 // In-app "Edit job" (PUT) — updates an existing job row's editable fields
@@ -26,7 +27,7 @@ app.http('jobUpdate', {
       if (request.method === 'DELETE') {
         await deleteJobRow(rowId);
         audit(context, user, 'dispatch.job.delete', { jobId: rowId });
-        const result = await runSync(context, true);
+        const result = await runSync(context, true, { muteSelf: { key: normNameKey(user.name), jobId: 'ss-' + rowId } });
         return { jsonBody: { ...result, deleted: true } };
       }
 
@@ -62,7 +63,7 @@ app.http('jobUpdate', {
       await updateJobFields(rowId, fields);
       audit(context, user, 'dispatch.job.update', { jobId: rowId, project });
 
-      const result = await runSync(context, true);
+      const result = await runSync(context, true, { muteSelf: { key: normNameKey(user.name), jobId: 'ss-' + rowId } });
       return { jsonBody: { ...result, updated: true } };
     } catch (e) {
       // Auth/rate-limit errors carry a .status — keep their normal handling.

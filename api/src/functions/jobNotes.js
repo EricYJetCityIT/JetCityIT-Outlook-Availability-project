@@ -2,6 +2,7 @@ const { app } = require('@azure/functions');
 const { requireUser, requireEditor, authErrorResponse } = require('../lib/auth');
 const { fetchSheet, resolveColumns, updateJobNotes } = require('../lib/smartsheet');
 const { runSync } = require('./smartsheetSync');
+const { normNameKey } = require('../lib/nameKey');
 const { audit } = require('../lib/audit');
 
 // Two-way "Work Order Notes" editing from the app's job detail popup. Writes
@@ -37,7 +38,7 @@ app.http('jobNotes', {
       audit(context, user, 'dispatch.job.notes', { jobId: rowId, len: notes.length });
 
       // Re-sync immediately so the board reflects the new note right away.
-      const result = await runSync(context, true);
+      const result = await runSync(context, true, { muteSelf: { key: normNameKey(user.name), jobId: 'ss-' + rowId, fields: ['notes'] } });
       return { jsonBody: { ...result, saved: true } };
     } catch (e) {
       return authErrorResponse(e, context);

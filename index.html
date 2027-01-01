@@ -10192,7 +10192,7 @@ const JCITDispatch=(function(){
     }));
   }
 
-  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch, openJob: openJobDetail, missingToggled: function(o){ missingOpen=o; }, searchAll: searchAllJobs, rosterNames: rosterNames, normNameKey: normNameKey, planningJobs: planningJobs, mapQuery: mapQuery, isOnlineLocation: isOnlineLocation };
+  return { boardHtml, myScheduleHtml, ensureLoaded, reportsViewHtml, searchJobs, isInactiveName, sameDayJobs, refresh: reloadDispatch, openJob: openJobDetail, openJobId: function(){ return modal&&modal.type==='detail'&&modal.job?String(modal.job.id):''; }, missingToggled: function(o){ missingOpen=o; }, searchAll: searchAllJobs, rosterNames: rosterNames, normNameKey: normNameKey, planningJobs: planningJobs, mapQuery: mapQuery, isOnlineLocation: isOnlineLocation };
 })();
 
 async function renderCrewView(){
@@ -12263,6 +12263,10 @@ function tourSteps(){
 // Add a new entry at the TOP of this list with each release. People who have never seen the welcome tour don't get it
 // (the tour is their introduction); everyone else sees only the releases newer than the last one they dismissed.
 const WHATS_NEW=[
+  {id:'2026-12-31',date:'Dec 31',items:[
+    {t:'Job alerts now cover new notes, contact changes, new files and postponed jobs, not just date, time and place.'},
+    {t:'If your phone reloads the app, it reopens the screen and job you were on.'}
+  ]},
   {id:'2026-12-29',date:'Dec 29',items:[
     {t:'Report a problem. Open a job or day packet to report damage, something missing or a hazard, with a photo. With no signal it is saved on your phone and sent later.'},
     {t:'Site tips and hazards. Jobs now show what the crew knows about the address. Add your own tips (no door codes or passwords).'},
@@ -12787,6 +12791,7 @@ function pktBodyHtml(d,showNames){
 async function pktOpen(opts){
   const my=++pkt.seq; let ov=document.getElementById('pkt-ov'); if(ov) ov.remove();
   ov=document.createElement('div'); ov.className='dp-overlay'; ov.id='pkt-ov';
+  if(!opts.all&&!opts.name) ov.setAttribute('data-date',opts.date); // your own day can be reopened after a reload
   ov.innerHTML='<div class="dp-modal pkt-modal" role="dialog" aria-modal="true" aria-labelledby="pkt-title"><div class="dp-modal-hd"><span class="dp-modal-title" id="pkt-title">Day packet</span><button class="dp-close" data-pkt="close" aria-label="Close">✕</button></div>'
     +'<div class="dp-modal-bd" id="pkt-body" aria-live="polite">Loading…</div><div class="dp-modal-ft"><span></span><span style="display:flex;gap:8px"><button class="btn btn-sm" id="pkt-print" data-pkt="print" disabled>🖨 Print</button><button class="btn btn-sm" data-pkt="close">Close</button></span></div></div>';
   document.body.appendChild(ov);
@@ -13493,7 +13498,7 @@ function authSyncUI(){
 // Changing it moves the sign-in to the other store (so nobody has to sign in again) and reloads once.
 function authSetStay(on){
   if(!!on===AUTH_STAY) return;
-  if(!on){ pktSavedWipe(); if(window.CrewTools) CrewTools.wipeCaches(); }
+  if(!on){ pktSavedWipe(); if(window.CrewTools){ CrewTools.wipeCaches(); CrewTools.clearDraft(); } placeForget(); }
   try{ flushPendingSave(); }catch(_){}
   try{ localStorage.setItem('jcit-stay',on?'1':'0'); }catch(_){}
   if(on) authCopy('sessionStorage','localStorage',false); else authCopy('localStorage','sessionStorage',true);
@@ -13516,6 +13521,7 @@ async function authSignOut(){
   try{ pktSavedWipe(); avqWrite({}); avqUI(); localStorage.removeItem('jc-pending-saves'); sessionStorage.removeItem('jc-me'); }catch(_){}
   try{ if(typeof fmWipeSaved==='function') await fmWipeSaved(); }catch(_){}
   try{ if(window.CrewTools) await CrewTools.signOutWipe(); }catch(_){}
+  placeForget();
   try{ await msalInstance.logoutRedirect({ account: msalAccount, postLogoutRedirectUri: msalConfig.auth.redirectUri }); }
   catch(e){ try{ Object.keys(localStorage).filter(authIsMsalKey).forEach(function(k){ localStorage.removeItem(k); }); Object.keys(sessionStorage).filter(authIsMsalKey).forEach(function(k){ sessionStorage.removeItem(k); }); }catch(_){} location.reload(); }
 }
@@ -13609,6 +13615,7 @@ function applyMyRole(me){
   currentUserIsTester=!!me.isTester;
   currentUserIsCardholder=!!me.isCardholder;
   currentUserIsAccessAdmin=!!me.isAccessAdmin;
+  placeRestore();       // back to where this person was, if the app was reloaded (before the link openers below)
   dispatchPrefetch();   // starts reading the schedule now, so Crew calendar and Dispatch open already filled
   badgesStartLater();   // red counts (feedback on the Manager tab for editors, the job-alerts bell for everyone) wait a moment so they don't compete with the first screen
   pushOnOpen();     // the installed app asks about phone notifications once; everyone else is left alone
@@ -13633,6 +13640,49 @@ function applyMyRole(me){
   // showing only its Expenses view unless they're also in the Financial group.
   document.body.classList.toggle('is-cardholder', currentUserIsCardholder);
 }
+
+// ── Reopen where you left off ──
+// A phone can reload the app after a trip to Maps or the camera. Which screen was up is kept on the device for a
+// few hours (per account, cleared at sign-out) and put back, unless the person has already tapped something or
+// opened the app from a notification.
+const PLACE_KEY='jc-place', PLACE_MS=4*3600000;
+// read now, before the openers below strip the address
+const PLACE_LINKED=(function(){ try{ return /[?&](alerts|packet)=/.test(location.search)||!!sessionStorage.getItem('jc-open-packet'); }catch(_){ return false; } })();
+function placeStore(){ return AUTH_STAY?localStorage:sessionStorage; } // nothing outlives the session when not staying signed in
+let placeTouched=false, placeReady=false;
+['pointerdown','keydown'].forEach(function(t){ document.addEventListener(t,function(){ placeTouched=true; },{capture:true,once:true}); });
+function placeSave(){
+  try{
+    if(!placeReady||!msalAccount) return; // not before restoring, or the start screen would overwrite the saved one
+    const pk=document.getElementById('pkt-ov');
+    placeStore().setItem(PLACE_KEY,JSON.stringify({u:msalAccount.username,at:Date.now(),tab:document.body.getAttribute('data-tab')||'tech',week:selectedWeekKey,mgr:mgrMode,
+      tool:window.CrewTools?CrewTools.mode():'',job:JCITDispatch.openJobId(),packet:(pk&&pk.getAttribute('data-date'))||''}));
+  }catch(_){}
+}
+function placeForget(){ placeReady=false; try{ localStorage.removeItem(PLACE_KEY); sessionStorage.removeItem(PLACE_KEY); }catch(_){} }
+function placeRestore(){
+  if(placeReady||!msalAccount) return;
+  let p=null;
+  try{
+    p=JSON.parse(placeStore().getItem(PLACE_KEY)||'null');
+    placeStore().removeItem(PLACE_KEY); // used once, so a screen that fails to open cannot come back on every start
+  }catch(_){}
+  placeReady=true;
+  if(!p||PLACE_LINKED||placeTouched||p.u!==msalAccount.username||Date.now()-p.at>PLACE_MS) return;
+  setTimeout(function(){ // after the caller has finished setting up the role's tabs
+    if(placeTouched) return;
+    try{
+      if(p.week&&p.week!==selectedWeekKey) selectWeek(p.week);
+      if(p.mgr) mgrMode=p.mgr;
+      if(p.tool&&window.CrewTools) CrewTools.setMode(p.tool);
+      if(p.tab&&p.tab!=='tech'&&document.getElementById('view-'+p.tab)) switchTab(p.tab);
+      if(p.packet){ pktOpen({date:p.packet,name:'',all:false}); const r=document.getElementById('cw-report'); if(r) document.body.appendChild(r); } // a restored report form stays on top
+      if(p.job&&navigator.onLine!==false) JCITDispatch.ensureLoaded().then(function(){ if(!placeTouched) JCITDispatch.openJob(p.job); },function(){});
+    }catch(e){ console.error('Could not reopen the last screen:',e); }
+  },0);
+}
+window.addEventListener('pagehide',placeSave);
+document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='hidden') placeSave(); });
 
 // ── Graph API helpers ─────────────────────────────────────────────────────────
 // A web app's silent sign-in lapses after a day. When that happens, go through Microsoft again: they are normally still signed in

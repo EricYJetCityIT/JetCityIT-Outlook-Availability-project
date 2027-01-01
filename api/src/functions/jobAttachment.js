@@ -2,6 +2,7 @@ const { app } = require('@azure/functions');
 const { requireUser, requireEditor, authErrorResponse } = require('../lib/auth');
 const { addRowAttachment } = require('../lib/smartsheet');
 const { runSync } = require('./smartsheetSync');
+const { normNameKey } = require('../lib/nameKey');
 const { audit } = require('../lib/audit');
 
 // In-app "Add attachment" on New/Edit job — uploads one or more files (photos,
@@ -84,7 +85,7 @@ app.http('jobAttachment', {
       // Re-sync so the board reflects the new attachment count right away.
       // ?sync=0: the caller (Add job) re-syncs once at the end itself.
       const skipSync = request.query && request.query.get && request.query.get('sync') === '0';
-      const result = skipSync ? {} : await runSync(context, true);
+      const result = skipSync ? {} : await runSync(context, true, { muteSelf: { key: normNameKey(user.name), jobId: 'ss-' + rowId, fields: ['files'] } });
       return { jsonBody: { ...result, attached: uploaded.length } };
     } catch (e) {
       return authErrorResponse(e, context);

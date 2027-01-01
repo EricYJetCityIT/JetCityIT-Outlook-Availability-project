@@ -202,7 +202,7 @@
     const ov = document.createElement('div'); ov.className = 'dp-overlay cw-ov'; ov.id = id;
     ov.innerHTML = '<div class="dp-modal" role="dialog" aria-modal="true" aria-label="' + x(title) + '"><div class="dp-modal-hd"><span class="dp-modal-title">' + x(title) + '</span><button type="button" class="dp-close cw-x" data-cw="close" aria-label="Close">✕</button></div>'
       + '<div class="dp-modal-bd">' + bodyHtml + '</div><div class="dp-modal-ft"><span></span><span class="cw-ft">' + (footHtml || '') + '<button type="button" class="btn btn-sm" data-cw="close">Close</button></span></div></div>';
-    const close = () => ov.remove();
+    const close = () => { if (ov.cwOnClose) ov.cwOnClose(); ov.remove(); };
     ov.cwClose = () => { if (!canClose || canClose()) close(); };
     ov.addEventListener('mousedown', (e) => { if (e.target === ov && !canClose) close(); }); // a stray tap never throws away typing
     document.body.appendChild(ov);
@@ -257,7 +257,7 @@
   function reportAttrs(j) { return ' data-jobid="' + x(j.id) + '" data-project="' + x(j.project) + '" data-address="' + x(j.address) + '"'; }
   const reportButtonHtml = (j) => '<button type="button" class="btn btn-sm cw-report" data-cw="report"' + reportAttrs(j) + '>⚠️ Report a problem</button>';
 
-  function reportForm(job) {
+  function reportForm(job, was) {
     let photo = '', busy = false, saving = false;
     const dirty = () => !!(photo || (note_.value || '').trim());
     const d = dialog('cw-report', 'Report a problem',
@@ -269,6 +269,20 @@
       '<button type="button" class="btn btn-sm btn-primary" id="cw-r-send">Send report</button>',
       () => !dirty() || confirm2());
     const q = (s) => d.ov.querySelector(s), note_ = q('#cw-r-note'), msg = q('#cw-r-msg'), send = q('#cw-r-send');
+    // The typing (not the photo) is kept as it happens, so a reload while the camera is open loses nothing else.
+    // It is dropped when the form is closed or sent.
+    let askedPhoto = !!(was && was.hadPhoto);
+    const keep = () => saveDraft({ job: { id: job.id, project: job.project, address: job.address }, type: q('#cw-r-type').value, note: note_.value, hadPhoto: askedPhoto });
+    d.ov.addEventListener('input', keep);
+    d.ov.addEventListener('change', keep);
+    q('#cw-r-photo').addEventListener('click', () => { askedPhoto = true; keep(); });
+    d.ov.cwOnClose = clearDraft;
+    if (was) { // put back before the first save, or a second reload would find an empty form
+      q('#cw-r-type').value = TYPES[was.type] ? was.type : 'already';
+      note_.value = was.note || '';
+      if (was.hadPhoto) msg.textContent = 'The app reloaded. Add your photo again.';
+    }
+    keep();
     function confirm2() { jcConfirm({ title: 'Throw this report away?', yes: 'Throw away', no: 'Keep writing', danger: true }).then((ok) => { if (ok) d.close(); }); return false; }
     q('#cw-r-photo').addEventListener('change', async (e) => {
       const f = e.target.files && e.target.files[0];
@@ -301,6 +315,17 @@
       else if (left && left.status === 'failed') note('Not accepted: ' + left.error + ' Open Details.', 'error');
       else note('Saved on this phone. It will send when there is a connection.', 'info');
     });
+  }
+
+  const DRAFT_KEY = 'jc-report-draft', DRAFT_MS = 4 * 3600000;
+  const draftStore = () => (stay() ? localStorage : sessionStorage);
+  function saveDraft(d) { try { draftStore().setItem(DRAFT_KEY, JSON.stringify(Object.assign({ u: owner(), at: Date.now() }, d))); } catch (_) { /* optional */ } }
+  function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); sessionStorage.removeItem(DRAFT_KEY); } catch (_) { /* optional */ } }
+  function resume() {
+    let d = null;
+    try { d = JSON.parse(draftStore().getItem(DRAFT_KEY) || 'null'); } catch (_) { return; }
+    if (!d || !d.job || d.u !== owner() || Date.now() - d.at > DRAFT_MS || document.getElementById('cw-report')) return;
+    reportForm(d.job, d);
   }
 
   // ── Site tips, hazards and guides on a job ────────────────────────────────
@@ -756,6 +781,7 @@
   // ── Sign-in, sign-out and when to send ────────────────────────────────────
   function signedIn() {
     sameAccount();
+    resume(); // a report that was being typed when the app reloaded; needs no role or connection
     updateBar();
     queue.flush();
     const tab = document.getElementById('view-toolbox');
@@ -773,6 +799,7 @@
   async function signOutWipe() {
     try { await queue.wipeMine(); } catch (_) { /* nothing queued */ }
     await wipeCaches();
+    clearDraft();
     jr.open = 0;
   }
   window.addEventListener('online', () => { if (owner()) queue.flush(); });
@@ -813,7 +840,7 @@
   document.head.appendChild(css);
 
   root.CrewTools = {
-    showTab, showReports, startBadge, badgeHtml, openReports, signedIn, wipeCaches, signOutWipe, fill,
+    showTab, clearDraft, mode: () => st.mode, setMode: (m) => { if (m === 'gear' || m === 'guides') st.mode = m; }, showReports, startBadge, badgeHtml, openReports, signedIn, wipeCaches, signOutWipe, fill,
     unsentCount: () => queue.count(),
     popupTopHtml, popupBottomHtml, reportButtonHtml, packetHazardsHtml, packetExtraHtml,
   };

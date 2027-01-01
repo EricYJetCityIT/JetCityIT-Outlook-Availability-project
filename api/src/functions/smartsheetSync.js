@@ -47,7 +47,9 @@ function makeEmailResolver(sheet) {
 // used to bypass that cache after a transform-logic change, since the
 // cache only tracks whether the *sheet* changed, not the code).
 // `muteJobIds`: jobs whose job alerts this run should not send (a shift swap sends its own, clearer ones).
-async function runSync(context, force, { muteJobIds } = {}) {
+// `muteSelf`: { key, jobId, fields } of whoever just saved an edit. They are not told about their own change to that
+// job (only those fields, when given); anything else that changed in the same sync still reaches them.
+async function runSync(context, force, { muteJobIds, muteSelf } = {}) {
   const container = getContainer(CONTAINER_ID);
   const syncState = await readSyncState(container);
   let sheet = await fetchSheet();
@@ -99,6 +101,13 @@ async function runSync(context, force, { muteJobIds } = {}) {
     }
   }
   if (muteJobIds && muteJobIds.length) events = events.filter((e) => !muteJobIds.includes(e.jobId));
+  if (muteSelf) {
+    events = events.map((e) => {
+      if (e.kind !== 'changed' || e.toKey !== muteSelf.key || e.jobId !== muteSelf.jobId) return e;
+      const changes = muteSelf.fields ? e.changes.filter((c) => !muteSelf.fields.includes(c.field)) : [];
+      return changes.length ? { ...e, changes } : null;
+    }).filter(Boolean);
+  }
   if (!wrote) {
     // Other syncs kept getting in first; they hold newer data than ours. The next scheduled sync catches up.
     context.log('Smartsheet sync: a newer sync kept getting in first, nothing written this time.');

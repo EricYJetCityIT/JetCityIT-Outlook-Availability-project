@@ -23,6 +23,8 @@ const TO_RE = /^[a-z0-9][a-z0-9._%+'-]{0,63}@jetcityit\.com$/i;
 const SITE_URL = 'https://crew-calendar.jetcityit.com/';
 
 const FIELD_LABELS = [['date', 'Date'], ['startTime', 'Start time'], ['duration', 'Duration'], ['address', 'Location']];
+const MERGE_MS = 15 * 60000;       // edits to one job this close together stay one unread alert
+const SOFT_FIELDS = new Set(['notes', 'poc', 'clientMover', 'files']); // worth showing, not worth a second email
 
 const str = (v) => String(v == null ? '' : v).trim();
 const crewOf = (j) => new Set([...(j.lead || []), ...(j.technicians || [])].map(str).filter(Boolean));
@@ -71,9 +73,61 @@ function eventText(ev) {
     case 'restored': return { title: `Back on: ${cleanLine(ev.project, 100)}`, detail: base };
     default: return {
       title: `Changed: ${cleanLine(ev.project, 100)}`,
-      detail: (ev.changes || []).map((c) => `${c.label}: ${cleanLine(c.from, 60) || '(blank)'} → ${cleanLine(c.to, 60) || '(blank)'}`).join(' · '),
+      detail: changeDetail(ev.changes || []),
     };
   }
+}
+
+const flat = (v) => str(v).replace(/\s+/g, ' ');
+
+// Notes with something added at the end show just the addition; any other edit shows the new note.
+function addedText(was, is) {
+  const whole = was && is.startsWith(was) && (/[\s;,.|!?-]$/.test(was) || /^[\s;,.|!?-]/.test(is.slice(was.length)));
+  const added = whole ? is.slice(was.length).replace(/^[\s;,.|!?-]+/, '') : '';
+  return (added || is).slice(0, 140);
+}
+
+// What changed on a job a person is already on. Date, time, place and postponing come first.
+function jobChanges(p, j) {
+  const changes = FIELD_LABELS.filter(([f]) => str(p[f]) !== str(j[f])).map(([f, label]) => ({ field: f, label, from: p[f], to: j[f] }));
+  // other status moves (in progress, complete) are the crew's own progress, not news
+  if (str(p.status) !== str(j.status) && (p.status === 'Postponed' || j.status === 'Postponed')) {
+    changes.push({ field: 'status', label: 'Status', from: p.status || 'Scheduled', to: j.status || 'Scheduled' });
+  }
+  if (flat(p.notes) !== flat(j.notes)) {
+    const was = flat(p.notes), is = flat(j.notes); // 4000 is a Smartsheet cell's limit
+    changes.push({ field: 'notes', label: 'Notes', from: was.slice(0, 4000), full: is.slice(0, 4000), to: addedText(was, is) });
+  }
+  if (flat(p.poc) !== flat(j.poc)) changes.push({ field: 'poc', label: 'Site contact', from: p.poc, to: j.poc });
+  const mover = (x) => flat(x.clientMover && x.clientMover.name);
+  if (mover(p) !== mover(j)) changes.push({ field: 'clientMover', label: 'Client contact', from: mover(p), to: mover(j) });
+  if (Array.isArray(p.attachments)) {
+    const had = new Set(p.attachments.map((a) => a.id));
+    const names = (j.attachments || []).filter((a) => !had.has(a.id)).map((a) => cleanLine(a.name, 60));
+    if (names.length) changes.push({ field: 'files', label: 'New file', names });
+  }
+  return changes;
+}
+
+function changeText(c) {
+  if (c.field === 'notes') return c.to ? `Notes updated: ${cleanLine(c.to, 140)}` : 'Notes cleared';
+  if (c.field === 'files') return `New file: ${cleanLine(c.names.join(', '), 120)}`;
+  return `${c.label}: ${cleanLine(c.from, 60) || '(blank)'} → ${cleanLine(c.to, 60) || '(blank)'}`;
+}
+const changeDetail = (changes) => changes.map(changeText).join(' · ').slice(0, 500);
+
+// Folds a newer set of changes into an unread one: "from" stays the value the person last saw.
+function mergeChanges(older, newer) {
+  const by = new Map((older || []).map((c) => [c.field, c]));
+  for (const c of newer) {
+    const o = by.get(c.field);
+    if (!o) by.set(c.field, c);
+    else if (c.field === 'files') by.set(c.field, { ...c, names: [...new Set([...(o.names || []), ...c.names])] });
+    else if (c.field === 'notes') by.set(c.field, { ...c, from: o.from, to: addedText(str(o.from), str(c.full)) }); // everything added since
+    // changed back: say so ("Tue → Mon"), because the person was already told about Tuesday
+    else by.set(c.field, str(o.from) === str(c.to) ? c : { ...c, from: o.from });
+  }
+  return [...by.values()];
 }
 
 // Compares the stored jobs with the jobs about to be stored. Only upcoming jobs (today or later, before or
@@ -100,7 +154,7 @@ function diffJobs(prevJobs, nextJobs, { today = pacificToday() } = {}) {
     nextCrew.forEach((n) => { if (!prevCrew.has(n)) push(n, 'added', j); });
     prevCrew.forEach((n) => { if (!nextCrew.has(n)) push(n, 'removed', p); });
     if (p) {
-      const changes = FIELD_LABELS.filter(([f]) => str(p[f]) !== str(j[f])).map(([f, label]) => ({ field: f, label, from: p[f], to: j[f] }));
+      const changes = jobChanges(p, j);
       if (changes.length) nextCrew.forEach((n) => { if (prevCrew.has(n)) push(n, 'changed', j, { changes }); });
     }
   }
@@ -134,33 +188,54 @@ function buildEmail(name, items) {
 // company address or null; `sendMail` is lib/graph's.
 async function recordAlerts(container, events, { sendMail, resolveEmail, from, sendPush, log = () => {}, now = new Date() }) {
   if (!events.length) return { stored: 0, emailed: 0, suppressed: false };
-  const jobCount = new Set(events.map((e) => e.jobId)).size;
+  const countJobs = (list) => new Set(list.map((e) => e.jobId)).size;
+  // A bulk tidy-up of notes or contacts must not silence a real cancellation or assignment in the same sync.
+  if (countJobs(events) > MAX_JOBS_PER_SYNC) {
+    const hard = events.filter((e) => !(e.kind === 'changed' && e.changes && e.changes.every((c) => SOFT_FIELDS.has(c.field))));
+    if (hard.length && countJobs(hard) <= MAX_JOBS_PER_SYNC) events = hard;
+  }
+  const jobCount = countJobs(events);
   if (jobCount > MAX_JOBS_PER_SYNC) {
     log(`job alerts: ${jobCount} jobs changed in one sync (${events.length} alerts), treated as a bulk edit and not sent`);
     return { stored: 0, emailed: 0, suppressed: true };
   }
   const at = now.toISOString();
-  const byPerson = new Map();
-  events.forEach((ev) => {
+  const byPerson = new Map(), quiet = new Set(), noBuzz = new Set();
+  for (const ev of events) {
     // Alerts that aren't about a change to a job (shift swaps) bring their own text.
     const { title, detail } = ev.title ? { title: ev.title, detail: ev.detail || '' } : eventText(ev);
     const doc = { id: NOTIF_PREFIX + crypto.randomUUID(), type: 'notif', to: ev.name, toKey: ev.toKey, kind: ev.kind, jobId: ev.jobId, title, detail, at, read: false, emailed: false };
+    if (ev.kind === 'changed' && ev.changes) {
+      doc.changes = ev.changes;
+      const older = await recentChange(container, ev, new Date(now.getTime() - MERGE_MS).toISOString(), log);
+      if (older) {
+        doc.id = older.id;
+        doc.changes = mergeChanges(older.changes, ev.changes);
+        doc.detail = changeDetail(doc.changes);
+        doc.emailed = !!older.emailed;
+        if (ev.changes.every((c) => SOFT_FIELDS.has(c.field))) {
+          noBuzz.add(doc.id); // the bell updates; the phone does not ring again
+          if (older.emailed) quiet.add(doc.id);
+        }
+      }
+    }
     if (!byPerson.has(ev.toKey)) byPerson.set(ev.toKey, { name: ev.name, docs: [] });
     byPerson.get(ev.toKey).docs.push(doc);
-  });
+  }
 
   const started = Date.now();
   let emailed = 0, stored = 0;
   for (const [toKey, { name, docs }] of byPerson) {
     let prefs = null;
     try { prefs = (await container.item(PREFS_PREFIX + toKey, PREFS_PREFIX + toKey).read()).resource; } catch (e) { if (e.code !== 404) log(`job alerts: prefs read failed (${e.message})`); }
-    if (!(prefs && prefs.emailOff) && emailed < MAX_EMAILS_PER_SYNC && Date.now() - started < EMAIL_BUDGET_MS) {
+    const mail = docs.filter((d) => !quiet.has(d.id));
+    if (mail.length && !(prefs && prefs.emailOff) && emailed < MAX_EMAILS_PER_SYNC && Date.now() - started < EMAIL_BUDGET_MS) {
       try {
         const to = await resolveEmail(name);
         if (to && TO_RE.test(to)) {
-          const { subject, html } = buildEmail(name, docs);
+          const { subject, html } = buildEmail(name, mail);
           await sendMail({ from, to, subject, html });
-          docs.forEach((d) => { d.emailed = true; });
+          mail.forEach((d) => { d.emailed = true; });
           emailed++;
         }
       } catch (e) { log(`job alerts: email to ${toKey} failed (${String(e && e.message).slice(0, 120)})`); }
@@ -174,13 +249,25 @@ async function recordAlerts(container, events, { sendMail, resolveEmail, from, s
   // for a device). Best effort and time-boxed like the email; sendPush(toKey, { title, body, url }) never throws.
   let pushed = 0;
   if (sendPush) {
-    const jobs = [...byPerson].map(([toKey, { docs }]) => Promise.resolve()
+    const ring = [...byPerson].map(([toKey, { docs }]) => [toKey, docs.filter((d) => !noBuzz.has(d.id))]).filter(([, docs]) => docs.length);
+    const jobs = ring.map(([toKey, docs]) => Promise.resolve()
       .then(() => sendPush(toKey, pushText(docs)))
       .then((r) => { if (r && r.sent) pushed += r.sent; })
       .catch((e) => log(`job alerts: push for ${toKey} failed (${String(e && e.message).slice(0, 100)})`)));
     await Promise.race([Promise.all(jobs), new Promise((resolve) => setTimeout(resolve, PUSH_BUDGET_MS))]);
   }
   return { stored, emailed, pushed, suppressed: false };
+}
+
+// This person's unread "changed" alert for the same job from the last few minutes, if any.
+async function recentChange(container, ev, since, log) {
+  try {
+    const { resources } = await container.items.query({
+      query: "SELECT TOP 1 c.id, c.changes, c.emailed FROM c WHERE STARTSWITH(c.id, @p) AND c.toKey = @k AND c.jobId = @j AND c.kind = 'changed' AND c.read = false AND c.at >= @since ORDER BY c.at DESC",
+      parameters: [{ name: '@p', value: NOTIF_PREFIX }, { name: '@k', value: ev.toKey }, { name: '@j', value: ev.jobId }, { name: '@since', value: since }],
+    }).fetchAll();
+    return (resources && resources[0]) || null;
+  } catch (e) { log(`job alerts: could not look for an earlier alert (${e.message})`); return null; }
 }
 
 // The phone-sized version of a person's alerts from one sync.
